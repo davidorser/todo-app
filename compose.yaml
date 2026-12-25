@@ -1,0 +1,33 @@
+# Runs the to-do app in a Docker container. DOCKER.md has the setup steps.
+
+services:
+  todo:
+    # Build the program from the code in ./source, and never look for it on the
+    # internet. Steps whose files haven't changed are skipped, so this is quick.
+    build: ./source
+    pull_policy: build
+
+    # Run as an ordinary user, not root. The numbers come from the .env file.
+    user: "${TODO_USER:?Make the .env file first, see DOCKER.md}"
+
+    # Port 8090 on the server leads to port 8080 in the container. To use another
+    # port, put a line such as TODO_PORT=8091 in the .env file. 0.0.0.0 means every
+    # IPv4 network the server is on. Leaving it out would open the port on IPv6 too.
+    ports:
+      - "0.0.0.0:${TODO_PORT:-8090}:8080"
+
+    # The database and users.txt are kept in the data folder next to this file, so
+    # replacing the container doesn't touch them.
+    volumes:
+      - type: bind
+        source: ./data
+        target: /app/data
+        bind:
+          create_host_path: false # an error is better than an empty new folder
+
+    # Start again after a crash or a reboot, unless someone stopped it on purpose.
+    restart: unless-stopped
+
+    # The app takes up to 10 seconds to finish its work when told to stop. Docker
+    # would cut it off at 10, so allow a little more.
+    stop_grace_period: 15s

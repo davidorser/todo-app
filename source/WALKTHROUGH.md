@@ -1,0 +1,190 @@
+# How the to-do app works
+
+This is a tour of the code for someone who knows C or C++ but is new to Go and JavaScript. Read it with the files open. Names in `code font` are things you can search for.
+
+## The big picture
+
+There are two programs:
+
+- **The server** is written in Go and runs on your Linux machine. It hands out the web page, checks passwords and keeps the database.
+- **The page** is written in JavaScript and runs inside each visitor's browser. It draws the list and reacts to clicks.
+
+They share no memory. They talk only by sending text messages called requests and replies, in a format called JSON.
+
+If you think in FRC terms, the page is like the driver station and the server is like the robot. Neither one has a `loop()` that you write, though. Setup code says "when this happens, call that function", and then the program waits. The loop exists, but the browser and Go's web library run it for you.
+
+| File | What it does |
+|---|---|
+| `main.go` | Starts and stops the server, and handles the command line |
+| `server.go` | One function for each kind of request |
+| `store.go` | Everything that touches the database |
+| `people.go` | Reads `users.txt` |
+| `password.go` | Scrambles and checks passwords |
+| `web/index.html`, `web/style.css` | The page's parts, and how they look |
+| `web/app.js` | Everything the page does |
+| `web/sw.js` | Lets the page open offline. The hardest file here, so leave it for last |
+
+## Follow one click
+
+You type "Milk" and press Add. This is what runs:
+
+1. **`app.js`, near the end:** the `submit` listener on `add-form` runs. It makes an object with `newItem(text)`, adds it to `state.items` and calls `listChanged()`.
+2. **`listChanged()`** saves a copy in the browser, redraws the list, and asks for a sync 0.3 seconds later.
+3. **`sync()`** collects every item marked `dirty` and sends them with `ask('sync', ...)`.
+4. **`server.go`, `sync`:** Go's web library calls this function because `newHandler` connected it to `/api/sync`. It checks who you are and that the changes are valid.
+5. **`store.go`, `sync`:** saves the changes in SQLite and finds everything the browser hasn't seen yet.
+6. **Back in `app.js`,** `mergeReply()` clears the `dirty` marks and adds what came from your other devices. Then `render()` redraws.
+
+Other devices ask for changes every 30 seconds while the page is showing, and also when you return to it.
+
+## Go, using this code
+
+### Structs and methods
+
+Go has no classes. It has structs, like C, and functions that can be attached to them:
+
+```go
+type store struct {
+	db *sql.DB
+}
+
+func (s *store) removeSession(token string) error {
+```
+
+The `(s *store)` before the name attaches the function. Inside it, `s` does the job of `this`, but you always write it out: `s.db`. In C you would write `removeSession(store *s, const char *token)`, and it means the same thing.
+
+There are no constructors. An ordinary function such as `openStore` fills in the struct and returns it. There is no inheritance, and this app doesn't miss it.
+
+The structs worth knowing:
+
+| Struct | File | What it is |
+|---|---|---|
+| `server` | `server.go` | What the request functions share: the database, the list of people, the count of wrong passwords |
+| `store` | `store.go` | The open database |
+| `item` | `store.go` | One to-do |
+| `user` | `store.go` | One account in the database |
+| `person` | `people.go` | One line of `users.txt` |
+| `people` | `people.go` | All of `users.txt` |
+| `signInRequest`, `syncReply` and similar | `server.go` | The shape of one message |
+
+### Pointers without the danger
+
+`*` and `&` mean what they do in C, with three changes. You use `.` even through a pointer, never `->`. There is no pointer arithmetic. You never call `free`, because Go finds unused memory and reclaims it, so returning `&server{...}` from a function is safe.
+
+### Capital letters
+
+A name that starts with a capital letter can be used by other packages. A lower-case name is private to this program. That is why `item` has fields such as `Text`: the JSON library is another package and has to see them. The text in backquotes gives the name to use in JSON:
+
+```go
+Text string `json:"text"`
+```
+
+### Declaring variables
+
+`:=` makes a new variable and works out its type. `=` changes one that exists. Types are still fixed, as in C.
+
+### Errors are return values
+
+Functions can return several values, and Go uses this in place of exceptions:
+
+```go
+account, err := s.store.userByName(name)
+if err != nil {
+```
+
+You will see `if err != nil` everywhere. `nil` is Go's `NULL`, and here it means "no error". An underscore, as in `kind, _, _ :=`, ignores a value you don't need.
+
+### `defer`
+
+`defer f.mu.Unlock()` runs when the function ends, whichever `return` it takes. It does the job of a C++ destructor, but you ask for it on the line.
+
+### Slices and maps
+
+`[]item` is a slice: an array that can grow and knows its length, close to `std::vector<item>`. `map[string]int` is close to `std::unordered_map<std::string, int>`.
+
+`for _, change := range changes` visits each element. The value ignored by the underscore is the index.
+
+### Many requests at once
+
+Go's web library runs each request in its own goroutine, which is like a very cheap thread. Two requests can therefore run the same function at the same moment. That is why `failures` and `people` have a `sync.Mutex`: only one goroutine can hold the lock, so the others wait their turn. SQLite looks after its own data.
+
+`main.go` also uses channels, in `serve`. A channel passes a value from one goroutine to another. `select` waits until one of several channels has something.
+
+## JavaScript, using this code
+
+### Variables have no types
+
+`const` makes a name you can't point at something else. `let` makes one you can. Neither says a type, and nothing checks for you: a misspelled field name gives you the value `undefined`, not an error. This will be the biggest change from C++.
+
+### Objects are bags of named values
+
+You don't declare a struct first. You write one:
+
+```js
+return { user: '', rev: 0, items: [] };
+```
+
+This app uses objects only as plain structs, and defines no classes. There are two shapes to know. `state` is everything the page remembers, described at its declaration. An item is what `newItem` returns, with the same fields as Go's `item` plus `dirty`.
+
+A variable holds a reference to an object, like a pointer. After `const item = findItem(id)`, changing `item.done` changes the item in the list. That is why `copyItem` exists: `const b = a` would give two names for one object.
+
+### `===`
+
+Always use `===` and `!==`. The two-character `==` converts types first, so `0 == ''` is true.
+
+An empty string, `0`, `null` and `undefined` all count as false. The code relies on this: `if (item.dirty)` means "if the mark isn't empty".
+
+### Functions are values
+
+Like a function pointer in C, a function can be passed to another function. The arrow form writes a small one in place:
+
+```js
+state.items.find((item) => item.id === id)
+```
+
+Read it as "find the item for which `item.id === id`". Unlike a C function pointer, it can use variables from around it, such as `id` here. This is how each row's delete button in `makeRow` remembers which item it belongs to.
+
+### Events, not a loop
+
+`$('undo').addEventListener('click', ...)` is like attaching an interrupt handler, but gentler: JavaScript runs one function at a time and never breaks into the middle of one. So the page needs no mutex.
+
+The catch is that a function that runs for a long time freezes the page. There is no `delay()`. `setTimeout(sync, 300)` means "call `sync` in 300 ms", and it returns at once.
+
+### `async` and `await`
+
+A reply from the server can take seconds. `await` pauses this one function until the reply arrives and lets everything else keep running. Things can change during the pause, so `sync` checks `state.user` again afterwards. If you forget that, you get the same sort of bug as with a shared variable in an interrupt.
+
+### `$` is just a function
+
+`$` is a legal name in JavaScript. This one is defined near the top of `app.js`, and finds a part of the page by the `id` it has in `index.html`.
+
+### One rule for this file
+
+To change what's on the screen, change `state` and call `render()`. Don't edit the lists on the page directly. The page and the data then can't disagree.
+
+## Three ideas used in both
+
+- **Revisions.** The server gives every saved change the next number. A browser says "the newest I have is 41" and gets only what came after.
+- **Deleting leaves a marker.** The server clears the text but keeps a row marked `deleted`. Without it, your other devices would never learn that the item had gone.
+- **Never trust the browser.** Anyone can send the server any message without using the page. So the server checks everything itself, even what the page already checked.
+
+## Try it
+
+You need Linux or a Mac. On Windows, use WSL, because the program relies on two Linux features that Windows lacks. Install [Go](https://go.dev/dl/) 1.27 or newer, open a terminal in this folder, and run:
+
+```
+go build -o todo .
+./todo serve
+```
+
+Open `http://localhost:8080/`. The files in `web` are copied into the program when it is built. After any change, press Ctrl+C, build and start again, and reload the page.
+
+Three small changes to start with:
+
+1. **JavaScript:** in `app.js`, change `UNDO_MS` so the Undo bar stays for 15 seconds.
+2. **JavaScript:** in `render`, swap `a` and `b` in the sort line to put the oldest item first.
+3. **Go:** in `password.go`, change `minPassword` to 12. Then find the two places in `app.js` that tell people it's 10. The compiler can't catch that kind of mismatch.
+
+`go test .` runs the automatic checks in `server_test.go`. Run it after changing any Go code.
+
+In the browser, press F12 and open the Console. JavaScript errors appear there, and `console.log(state)` in the code is the equivalent of `printf`.

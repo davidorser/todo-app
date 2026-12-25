@@ -1,0 +1,15 @@
+# Files git must never copy to GitHub.
+
+# Live data: the lists, passwords, names and setup codes
+data/
+users.txt
+*.sqlite3
+*.sqlite3-journal
+
+# Settings and keys that belong to one computer
+.env
+*.pem
+
+# Made by building or running the app
+/source/todo
+*.log

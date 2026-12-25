@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>To-Do</title>
+  <meta name="description" content="A simple to-do list that works on any phone or computer.">
+  <meta name="theme-color" content="#eef2ee" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#14201b" media="(prefers-color-scheme: dark)">
+  <meta name="color-scheme" content="light dark">
+  <meta name="apple-mobile-web-app-title" content="To-Do">
+  <link rel="manifest" href="manifest.json">
+  <link rel="icon" href="icons/icon-192.png" type="image/png">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main>
+    <header>
+      <h1>To-Do</h1>
+      <p id="count" role="status"></p>
+    </header>
+
+    <p id="problem" role="alert" hidden></p>
+    <noscript><p>This app needs JavaScript. Please turn it on in your browser settings.</p></noscript>
+
+    <form id="sign-in" hidden>
+      <p id="insecure" hidden>This page is not using https, so your password could be read on the way to the server.</p>
+      <label for="name">Name</label>
+      <input id="name" type="text" maxlength="60" autocomplete="username" autocapitalize="none" spellcheck="false" required>
+      <div id="code-field" hidden>
+        <label for="code" id="code-label"></label>
+        <input id="code" type="text" maxlength="200" autocomplete="off" autocapitalize="none" spellcheck="false">
+      </div>
+      <label for="password" id="password-label">Password</label>
+      <input id="password" type="password" maxlength="200" autocomplete="current-password" required>
+      <div id="again-field" hidden>
+        <label for="password-again">Same password again</label>
+        <input id="password-again" type="password" maxlength="200" autocomplete="new-password">
+      </div>
+      <button type="submit" id="sign-in-button" class="primary">Sign in</button>
+      <button type="button" id="switch-form" class="quiet">First time here?</button>
+    </form>
+
+    <div id="app" hidden>
+      <form id="add-form">
+        <label class="hidden-label" for="new-item">New to-do</label>
+        <input id="new-item" type="text" maxlength="500" placeholder="What needs doing?" autocomplete="off" enterkeyhint="done">
+        <button type="submit" class="primary">Add</button>
+      </form>
+
+      <ul id="open-list" aria-label="To do"></ul>
+      <p id="empty" hidden></p>
+
+      <section id="done-section" hidden>
+        <div class="done-head">
+          <h2>Done</h2>
+          <button type="button" id="clear-done" class="quiet">Clear done</button>
+        </div>
+        <ul id="done-list" aria-label="Done"></ul>
+      </section>
+
+      <footer>
+        <span id="saved" role="status"></span>
+        <button type="button" id="sign-out" class="quiet">Sign out</button>
+      </footer>
+    </div>
+  </main>
+
+  <div id="undo-bar" role="status" hidden>
+    <span id="undo-text"></span>
+    <button type="button" id="undo">Undo</button>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>

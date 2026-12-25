@@ -1,0 +1,19 @@
+# To-do app
+
+A small to-do list for phones and computers. One Go program serves the web page, handles sign-in and keeps everyone's lists in a SQLite file.
+
+| Where | What it is |
+|---|---|
+| [DOCKER.md](DOCKER.md) | Install and update it with Docker. Start here. |
+| [compose.yaml](compose.yaml) | How Docker runs it: port, folder and user |
+| [source](source) | The Go and JavaScript code, and the `Dockerfile` that packs it |
+| [source/WALKTHROUGH.md](source/WALKTHROUGH.md) | A tour of the code for a C or C++ programmer |
+| [source/INSTALL.md](source/INSTALL.md) | Run it without Docker or administrator rights |
+
+`INSTALL.md` starts from a ready-made program, which isn't in this repository. To make it yourself with Go 1.27 or newer, run this in the `source` folder, then continue from step 2 of that guide:
+
+```
+CGO_ENABLED=0 go build -o todo .
+```
+
+People's lists, names, setup codes and passwords stay on your server. `.gitignore` keeps them out of this repository.
