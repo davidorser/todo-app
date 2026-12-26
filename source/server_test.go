@@ -31,7 +31,7 @@ func newTestServer(t *testing.T, names ...string) (*httptest.Server, *store, str
 	}
 	usersFile := filepath.Join(t.TempDir(), "users.txt")
 	writeFile(t, usersFile, strings.Join(names, "\n"))
-	handler, err := newHandler(s, &people{path: usersFile})
+	handler, err := newHandler(s, &people{path: usersFile}, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -171,6 +171,31 @@ func TestPasswordGuessingIsLimited(t *testing.T) {
 	}
 	if status, _ := newBrowser(t, web).post("sign-in", signInRequest{"david", testPassword}); status != 429 {
 		t.Fatalf("right password while blocked: %d", status)
+	}
+}
+
+func TestVisitorBehindAProxy(t *testing.T) {
+	tests := []struct {
+		behindProxy bool
+		forwarded   string
+		want        string
+	}{
+		{false, "", "172.18.0.1"},
+		{false, "203.0.113.7", "172.18.0.1"}, // anyone can send this header
+		{true, "", "172.18.0.1"},
+		{true, "203.0.113.7", "203.0.113.7"},
+		{true, "198.51.100.1, 203.0.113.7", "203.0.113.7"},
+		{true, "2001:db8:1:2:3:4:5:6", "2001:db8:1:2::/64"},
+	}
+	for _, test := range tests {
+		s := &server{behindProxy: test.behindProxy}
+		r := httptest.NewRequest("GET", "/", nil)
+		r.RemoteAddr = "172.18.0.1:50000"
+		r.Header.Set("X-Forwarded-For", test.forwarded)
+		if got := s.visitor(r); got != test.want {
+			t.Errorf("behindProxy %v, forwarded %q: got %q, want %q",
+				test.behindProxy, test.forwarded, got, test.want)
+		}
 	}
 }
 

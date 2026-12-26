@@ -23,6 +23,7 @@ import (
 
 const usage = `Usage:
   todo serve [-addr :8080] [-cert FILE -key FILE]   run the web app
+             [-behind-proxy]
   todo stop                                         stop the running web app
   todo backup FILE                                  save a copy of the database
 
@@ -30,6 +31,9 @@ The people who may sign in are listed in users.txt, next to this program. The
 database is kept in a folder called "data", also next to this program. To keep
 them somewhere else, add -users FILE to serve, and -data FOLDER to any command
 (before the backup's FILE).
+
+Use -behind-proxy only when another web server, such as Apache, handles https
+and passes visits on to this app, and nobody can reach the app without it.
 `
 
 func main() {
@@ -53,6 +57,7 @@ func run(args []string) error {
 	dataDir := flags.String("data", besideProgram("data"), "")
 	address := ":8080"
 	var cert, key, usersFile string
+	behindProxy := false
 	values := 1
 	switch command {
 	case "serve":
@@ -60,6 +65,7 @@ func run(args []string) error {
 		flags.StringVar(&usersFile, "users", besideProgram("users.txt"), "")
 		flags.StringVar(&cert, "cert", "", "")
 		flags.StringVar(&key, "key", "", "")
+		flags.BoolVar(&behindProxy, "behind-proxy", false, "")
 		values = 0
 	case "stop":
 		values = 0
@@ -81,7 +87,7 @@ func run(args []string) error {
 
 	switch command {
 	case "serve":
-		return serve(*dataDir, usersFile, address, cert, key)
+		return serve(*dataDir, usersFile, address, cert, key, behindProxy)
 	case "stop":
 		return stop(*dataDir)
 	}
@@ -105,7 +111,7 @@ func besideProgram(name string) string {
 	return filepath.Join(filepath.Dir(program), name)
 }
 
-func serve(dataDir, usersFile, address, cert, key string) error {
+func serve(dataDir, usersFile, address, cert, key string, behindProxy bool) error {
 	if (cert == "") != (key == "") {
 		return errors.New("-cert and -key must be used together")
 	}
@@ -134,7 +140,7 @@ func serve(dataDir, usersFile, address, cert, key string) error {
 	if err != nil {
 		return err
 	}
-	handler, err := newHandler(s, allowed)
+	handler, err := newHandler(s, allowed, behindProxy)
 	if err != nil {
 		return err
 	}

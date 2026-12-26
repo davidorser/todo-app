@@ -39,17 +39,25 @@ type server struct {
 	store    *store
 	people   *people
 	failures failures
+	// True when Apache or another web server receives the visits, handles HTTPS
+	// and passes them on to this program.
+	behindProxy bool
 	// Checked when a name is unknown, so timing doesn't reveal which names exist.
 	decoyHash string
 }
 
 // newHandler decides which function answers which address.
-func newHandler(st *store, p *people) (http.Handler, error) {
+func newHandler(st *store, p *people, behindProxy bool) (http.Handler, error) {
 	pages, err := fs.Sub(webFiles, "web")
 	if err != nil {
 		return nil, err
 	}
-	s := &server{store: st, people: p, decoyHash: hashPassword(rand.Text())}
+	s := &server{
+		store:       st,
+		people:      p,
+		behindProxy: behindProxy,
+		decoyHash:   hashPassword(rand.Text()),
+	}
 	mux := http.NewServeMux()
 	mux.Handle("GET /", http.FileServerFS(pages))
 	mux.HandleFunc("POST /api/sign-in", s.signIn)
@@ -131,7 +139,7 @@ func (s *server) signIn(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Counted before the slow check, so parallel guesses can't slip past the limit.
-	if !s.failures.allow(visitor(r), time.Now()) {
+	if !s.failures.allow(s.visitor(r), time.Now()) {
 		sendError(w, http.StatusTooManyRequests, "too_many_tries")
 		return
 	}
@@ -187,7 +195,7 @@ func (s *server) firstSignIn(w http.ResponseWriter, r *http.Request) {
 		sendError(w, http.StatusBadRequest, "bad_request")
 		return
 	}
-	if !s.failures.allow(visitor(r), time.Now()) {
+	if !s.failures.allow(s.visitor(r), time.Now()) {
 		sendError(w, http.StatusTooManyRequests, "too_many_tries")
 		return
 	}
@@ -224,8 +232,8 @@ func (s *server) startSession(w http.ResponseWriter, r *http.Request, account us
 		sendServerError(w, err)
 		return
 	}
-	s.failures.clear(visitor(r))
-	setCookie(w, r, token, int(sessionLength.Seconds()))
+	s.failures.clear(s.visitor(r))
+	s.setCookie(w, r, token, int(sessionLength.Seconds()))
 	sendJSON(w, http.StatusOK, signInReply{User: account.name})
 }
 
@@ -239,7 +247,7 @@ func (s *server) signOut(w http.ResponseWriter, r *http.Request) {
 		sendServerError(w, err)
 		return
 	}
-	setCookie(w, r, "", -1)
+	s.setCookie(w, r, "", -1)
 	sendJSON(w, http.StatusOK, request)
 }
 
@@ -251,7 +259,7 @@ func sessionToken(r *http.Request) string {
 	return cookie.Value
 }
 
-func setCookie(w http.ResponseWriter, r *http.Request, value string, maxAge int) {
+func (s *server) setCookie(w http.ResponseWriter, r *http.Request, value string, maxAge int) {
 	http.SetCookie(w, &http.Cookie{
 		Name:     cookieName,
 		Value:    value,
@@ -259,7 +267,7 @@ func setCookie(w http.ResponseWriter, r *http.Request, value string, maxAge int)
 		MaxAge:   maxAge,
 		HttpOnly: true, // JavaScript can't read it
 		SameSite: http.SameSiteStrictMode,
-		Secure:   r.TLS != nil, // with https, never send it over plain http
+		Secure:   r.TLS != nil || s.behindProxy, // with https, never send it over plain http
 	})
 }
 
@@ -350,12 +358,21 @@ func textLength(text string) int {
 // Limiting password guesses
 
 // visitor is the caller's address. One IPv6 customer usually has a whole /64.
-func visitor(r *http.Request) string {
-	from, err := netip.ParseAddrPort(r.RemoteAddr)
-	if err != nil {
-		return r.RemoteAddr
+func (s *server) visitor(r *http.Request) string {
+	caller := r.RemoteAddr
+	if from, err := netip.ParseAddrPort(caller); err == nil {
+		caller = from.Addr().String()
 	}
-	address := from.Addr().Unmap().WithZone("")
+	if forwarded := r.Header.Get("X-Forwarded-For"); s.behindProxy && forwarded != "" {
+		// Every visit comes from the proxy, which adds the real address to the end
+		// of this list. Anything before the last comma could be made up.
+		caller = strings.TrimSpace(forwarded[strings.LastIndex(forwarded, ",")+1:])
+	}
+	address, err := netip.ParseAddr(caller)
+	if err != nil {
+		return caller
+	}
+	address = address.Unmap().WithZone("")
 	if address.Is6() {
 		network, _ := address.Prefix(64)
 		return network.String()

@@ -1,0 +1,19 @@
+# Puts the app behind a shared HTTPS proxy. DOCKER.md has the setup steps.
+#
+# Docker Compose reads this file after compose.yaml and merges the two: what is
+# written here is added to, or replaces, what compose.yaml says.
+
+services:
+  todo:
+    # The proxy handles HTTPS and tells the app each visitor's real address.
+    command: ["serve", "-users=/app/data/users.txt", "-behind-proxy"]
+
+    # Open no port on the server. Only containers on the "web" network, such as
+    # the proxy, can reach the app, at the address todo:8080.
+    ports: !reset []
+    networks:
+      - web
+
+networks:
+  web:
+    external: true # made once by hand and shared by the proxy and every site
