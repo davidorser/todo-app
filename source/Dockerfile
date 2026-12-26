@@ -12,9 +12,11 @@ COPY . .
 # CGO_ENABLED=0 leaves out C code, so the program needs no system libraries.
 RUN CGO_ENABLED=0 go build -o /todo .
 
-# Stage 2: "scratch" is an empty image, without even a shell. The program is
-# the only file in it.
+# Stage 2: "scratch" is an empty image, without even a shell. It gets the program
+# and a list of the certificate authorities that computers trust. The program
+# needs that list to check that it is really talking to Let's Encrypt.
 FROM scratch
+COPY --from=build /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/
 COPY --from=build /todo /app/todo
 WORKDIR /app/data
 ENTRYPOINT ["/app/todo"]

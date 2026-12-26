@@ -10,6 +10,10 @@ services:
     # Run as an ordinary user, not root. The numbers come from the .env file.
     user: "${TODO_USER:?Make the .env file first, see DOCKER.md}"
 
+    # With a line such as TODO_DOMAIN=todo.example.com in the .env file, the app
+    # uses HTTPS. Without it, the name is empty and the app uses plain HTTP.
+    command: ["serve", "-users=/app/data/users.txt", "-domain=${TODO_DOMAIN:-}"]
+
     # Port 8090 on the server leads to port 8080 in the container. To use another
     # port, put a line such as TODO_PORT=8091 in the .env file. 0.0.0.0 means every
     # IPv4 network the server is on. Leaving it out would open the port on IPv6 too.
@@ -31,3 +35,11 @@ services:
     # The app takes up to 10 seconds to finish its work when told to stop. Docker
     # would cut it off at 10, so allow a little more.
     stop_grace_period: 15s
+
+    # Strangers' programs knock on every public server, and each try can add a line
+    # to the log. Keep the newest 30 MB and drop the rest.
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"

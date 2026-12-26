@@ -110,6 +110,8 @@ Go's web library runs each request in its own goroutine, which is like a very ch
 
 `main.go` also uses channels, in `serve`. A channel passes a value from one goroutine to another. `select` waits until one of several channels has something.
 
+With `-domain`, `main.go` also gets the app's HTTPS certificate, in `automaticCertificate`. That function fills in a struct from the `autocert` library and returns a pointer to it. The `&` in `&autocert.Manager{...}` makes the struct and takes its address in one step. In C, returning the address of a local variable is a bug. In Go it is fine, because the compiler keeps the struct alive for as long as something points to it.
+
 ## JavaScript, using this code
 
 ### Variables have no types

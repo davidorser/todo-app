@@ -19,10 +19,13 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"golang.org/x/crypto/acme/autocert"
 )
 
 const usage = `Usage:
-  todo serve [-addr :8080] [-cert FILE -key FILE]   run the web app
+  todo serve [-addr :8080]                          run the web app
+             [-domain NAME | -cert FILE -key FILE]  ... with https
   todo stop                                         stop the running web app
   todo backup FILE                                  save a copy of the database
 
@@ -30,6 +33,9 @@ The people who may sign in are listed in users.txt, next to this program. The
 database is kept in a folder called "data", also next to this program. To keep
 them somewhere else, add -users FILE to serve, and -data FOLDER to any command
 (before the backup's FILE).
+
+With -domain, the app gets a free certificate for that name from Let's Encrypt
+and renews it. Port 443 of that name must lead to this program.
 `
 
 func main() {
@@ -52,12 +58,13 @@ func run(args []string) error {
 	flags.Usage = func() { fmt.Fprint(os.Stderr, usage) }
 	dataDir := flags.String("data", besideProgram("data"), "")
 	address := ":8080"
-	var cert, key, usersFile string
+	var domain, cert, key, usersFile string
 	values := 1
 	switch command {
 	case "serve":
 		flags.StringVar(&address, "addr", address, "")
 		flags.StringVar(&usersFile, "users", besideProgram("users.txt"), "")
+		flags.StringVar(&domain, "domain", "", "")
 		flags.StringVar(&cert, "cert", "", "")
 		flags.StringVar(&key, "key", "", "")
 		values = 0
@@ -81,7 +88,7 @@ func run(args []string) error {
 
 	switch command {
 	case "serve":
-		return serve(*dataDir, usersFile, address, cert, key)
+		return serve(*dataDir, usersFile, address, domain, cert, key)
 	case "stop":
 		return stop(*dataDir)
 	}
@@ -105,9 +112,12 @@ func besideProgram(name string) string {
 	return filepath.Join(filepath.Dir(program), name)
 }
 
-func serve(dataDir, usersFile, address, cert, key string) error {
+func serve(dataDir, usersFile, address, domain, cert, key string) error {
 	if (cert == "") != (key == "") {
 		return errors.New("-cert and -key must be used together")
+	}
+	if domain != "" && cert != "" {
+		return errors.New("use either -domain or -cert and -key, not both")
 	}
 	s, err := openStore(dataDir)
 	if err != nil {
@@ -146,6 +156,10 @@ func serve(dataDir, usersFile, address, cert, key string) error {
 		IdleTimeout:       2 * time.Minute,
 	}
 	scheme := "http"
+	if domain != "" {
+		scheme = "https"
+		web.TLSConfig = automaticCertificate(dataDir, domain).TLSConfig()
+	}
 	if cert != "" {
 		scheme = "https"
 		pair := &certificate{certFile: cert, keyFile: key}
@@ -159,7 +173,11 @@ func serve(dataDir, usersFile, address, cert, key string) error {
 		return err
 	}
 	_, port, _ := net.SplitHostPort(listener.Addr().String())
-	log.Printf("Running on port %s. On this computer, open %s://localhost:%s/", port, scheme, port)
+	if domain != "" {
+		log.Printf("Running on port %s. Open https://%s/", port, domain)
+	} else {
+		log.Printf("Running on port %s. On this computer, open %s://localhost:%s/", port, scheme, port)
+	}
 	if listed == 0 {
 		log.Printf("Nobody can sign in yet. Add names to %s", usersFile)
 	}
@@ -170,7 +188,7 @@ func serve(dataDir, usersFile, address, cert, key string) error {
 	signal.Notify(stopSignal, os.Interrupt, syscall.SIGTERM)
 	failed := make(chan error, 1)
 	go func() {
-		if cert != "" {
+		if web.TLSConfig != nil {
 			failed <- web.ServeTLS(listener, "", "")
 		} else {
 			failed <- web.Serve(listener)
@@ -248,6 +266,18 @@ func stop(dataDir string) error {
 			return errors.New("it is still running after 12 seconds")
 		}
 		time.Sleep(100 * time.Millisecond)
+	}
+}
+
+// automaticCertificate gets a certificate from Let's Encrypt the first time
+// someone visits, and renews it when a third of its life is left. Let's Encrypt
+// checks that we own the name by connecting to port 443 of that name, where this
+// same program gives the answer it expects.
+func automaticCertificate(dataDir, domain string) *autocert.Manager {
+	return &autocert.Manager{
+		Prompt:     autocert.AcceptTOS, // agrees to the terms of Let's Encrypt
+		HostPolicy: autocert.HostWhitelist(domain),
+		Cache:      autocert.DirCache(filepath.Join(dataDir, "certificates")),
 	}
 }
 

@@ -76,7 +76,11 @@ Every minute it starts the app if it isn't running. If you used other settings a
 
 ## Optional: HTTPS
 
-HTTPS protects passwords, and phones need it to install the app and use it offline. You need a domain name whose DNS records you can edit. Port 80 and administrator rights are not needed.
+HTTPS protects passwords, and phones need it to install the app and use it offline. You need a domain name whose DNS records you can edit.
+
+**The short way, if the program can use port 443.** Point a name at the server in your DNS settings, let port 443 through the firewall, and start the app with `./todo serve -addr :443 -domain todo.example.com`. It gets a free certificate from Let's Encrypt on the first visit and renews it by itself. Linux normally keeps port 443 for administrators. Forwarding port 443 on a router to a higher port, such as 8443, works too: then use `-addr :8443`.
+
+**The other way, with any port.** Port 443 and administrator rights are not needed.
 
 1. In your DNS settings, point a name such as `todo.example.com` at the server.
 2. Install [acme.sh](https://github.com/acmesh-official/acme.sh), a free tool that gets certificates from Let's Encrypt and renews them from your own account's `crontab`.

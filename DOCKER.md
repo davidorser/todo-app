@@ -39,11 +39,42 @@ sam  maple-river-4827
 
 **5. Open it.** Go to `http://your-server:8090/` and press **First time here?**
 
-## Before you open it to the internet
+## Turn on HTTPS
 
-This setup has no HTTPS, so passwords and lists cross the network unencrypted. Use it on a home network only, keep the port closed on your router, and choose a password you use nowhere else. Phones also can't install the app or open it offline without HTTPS.
+Until you do this, passwords and lists cross the network unencrypted. Use the app on a home network only, and keep the port closed on your router. Phones also need HTTPS to install the app or open it offline.
 
-If the server uses the `ufw` firewall, it doesn't protect this port, because Docker's ports [go around it](https://docs.docker.com/engine/network/packet-filtering-firewalls/).
+The app gets a free certificate from [Let's Encrypt](https://letsencrypt.org/) and renews it by itself. To prove the name is yours, Let's Encrypt connects to port 443 of that name and expects an answer from the app. So port 443 has to stay reachable from the internet, for renewals too.
+
+**1. Point a name at the server.** In your DNS settings, add an A record, such as `todo` in `example.com`, with the server's public IP address.
+
+**2. Let port 443 through.** On a home network, forward TCP port 443 on the router to port 443 on the server.
+
+**3. Protect accounts nobody has claimed yet.** In `data/users.txt`, give a setup code to everyone who hasn't signed in so far.
+
+**4. Add two lines to `.env`,** with your own name. If there is already a `TODO_PORT` line, change that one.
+
+```
+TODO_DOMAIN=todo.example.com
+TODO_PORT=443
+```
+
+**5. Restart it and open it.** Run `docker compose up -d`, then go to `https://todo.example.com/`. The first visit takes a few seconds, because that is when the app asks for its certificate.
+
+The old `http://` address stops working. To go back, remove the two lines and run `docker compose up -d` again.
+
+**If it doesn't open,** run `docker compose logs --tail 20`.
+
+| The log says | Meaning |
+|---|---|
+| `no viable challenge type found` | Let's Encrypt couldn't reach the app. Check the DNS record and port 443. |
+| `host "..." not configured` or `missing server name` | Someone used another name or the bare IP address. Harmless. |
+| nothing new | Your visit didn't reach the server. Check the DNS record and port 443. |
+
+Let's Encrypt [limits failed tries](https://letsencrypt.org/docs/rate-limits/), and each visit can be one. Fix the cause before trying again, and wait an hour if you have tried many times.
+
+If it opens on mobile data but not at home, the router can't lead you back to your own public address. Look for a router setting called NAT loopback or hairpin NAT, or have your home DNS answer that name with the server's home address.
+
+If the server uses the `ufw` firewall, it doesn't protect the app's port, because Docker's ports [go around it](https://docs.docker.com/engine/network/packet-filtering-firewalls/).
 
 ## Everyday jobs
 
