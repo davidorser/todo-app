@@ -41,9 +41,39 @@ sam  maple-river-4827
 
 ## Before you open it to the internet
 
-This setup has no HTTPS, so passwords and lists cross the network unencrypted. Use it on a home network only, keep the port closed on your router, and choose a password you use nowhere else. Phones also can't install the app or open it offline without HTTPS.
+On its own, this setup has no HTTPS, so passwords and lists cross the network unencrypted. Use it on a home network only, keep port 8090 closed on your router, and choose a password you use nowhere else. Phones also can't install the app or open it offline without HTTPS.
 
 If the server uses the `ufw` firewall, it doesn't protect this port, because Docker's ports [go around it](https://docs.docker.com/engine/network/packet-filtering-firewalls/).
+
+## Put it behind an HTTPS proxy
+
+A proxy is a web server that receives every visit first, handles HTTPS, and passes the visit on to the right app. One proxy can serve many apps and many domains. [Caddy](https://caddyserver.com/docs/) is a simple one that also gets and renews the certificates.
+
+`compose.proxy.yaml` prepares the app for a proxy that runs in a container on the same server. The app then opens no port at all, and the two talk over a Docker network called `web`.
+
+**1. Make the network** and connect your proxy's container to it as well.
+
+```
+docker network create web
+```
+
+**2. Switch the app over.** Add this line to `.env`. It tells Docker Compose to read both files every time, so all other commands in this guide stay the same. Then run `docker compose up -d`.
+
+```
+COMPOSE_FILE=compose.yaml:compose.proxy.yaml
+```
+
+**3. Send visits to `todo:8080`.** In Caddy's settings file, the whole site is:
+
+```
+todo.example.com {
+	reverse_proxy todo:8080
+}
+```
+
+`http://your-server:8090/` stops working. To go back, remove the line from `.env` and run `docker compose up -d`.
+
+With another proxy, make sure it keeps the original `Host` header and adds the visitor's address to `X-Forwarded-For`. The app uses that address to limit password guessing.
 
 ## Everyday jobs
 

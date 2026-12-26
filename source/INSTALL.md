@@ -99,6 +99,8 @@ HTTPS protects passwords, and phones need it to install the app and use it offli
 
 Open `https://todo.example.com:8443/`. The app picks up renewed certificates by itself.
 
+If another web server, such as Apache or Caddy, already handles HTTPS on this machine, it can pass visits on to the app instead. Then start the app with `-addr 127.0.0.1:8080 -behind-proxy`, so that only programs on this machine can reach it.
+
 ## Put it on a phone or computer like an app
 
 This needs HTTPS.
