@@ -7,7 +7,7 @@ This is a tour of the code for someone who knows C or C++ but is new to Go and J
 There are two programs:
 
 - **The server** is written in Go and runs on your Linux machine. It hands out the web page, checks passwords and keeps the database.
-- **The page** is written in JavaScript and runs inside each visitor's browser. It draws the list and reacts to clicks.
+- **The page** is written in JavaScript and runs inside each visitor's browser. It draws the lists and reacts to clicks.
 
 They share no memory. They talk only by sending text messages called requests and replies, in a format called JSON.
 
@@ -28,9 +28,9 @@ If you think in FRC terms, the page is like the driver station and the server is
 
 You type "Milk" and press Add. This is what runs:
 
-1. **`app.js`, near the end:** the `submit` listener on `add-form` runs. It makes an object with `newItem(text)`, adds it to `state.items` and calls `listChanged()`.
-2. **`listChanged()`** saves a copy in the browser, redraws the list, and asks for a sync 0.3 seconds later.
-3. **`sync()`** collects every item marked `dirty` and sends them with `ask('sync', ...)`.
+1. **`app.js`, near the end:** the `submit` listener on `add-form` runs. It makes an object with `newItem(text)`, adds it to `state.items` and calls `dataChanged()`.
+2. **`dataChanged()`** saves a copy in the browser, redraws the page, and asks for a sync 0.3 seconds later.
+3. **`sync()`** collects every list and item marked `dirty` and sends them with `ask('sync', ...)`.
 4. **`server.go`, `sync`:** Go's web library calls this function because `newHandler` connected it to `/api/sync`. It checks who you are and that the changes are valid.
 5. **`store.go`, `sync`:** saves the changes in SQLite and finds everything the browser hasn't seen yet.
 6. **Back in `app.js`,** `mergeReply()` clears the `dirty` marks and adds what came from your other devices. Then `render()` redraws.
@@ -61,7 +61,9 @@ The structs worth knowing:
 |---|---|---|
 | `server` | `server.go` | What the request functions share: the database, the list of people, the count of wrong passwords |
 | `store` | `store.go` | The open database |
-| `item` | `store.go` | One to-do |
+| `list` | `store.go` | One named list, and its rule for checked items |
+| `item` | `store.go` | One to-do. Its `List` field says which list it is on |
+| `news` | `store.go` | What `sync` returns: the lists and items a browser hasn't seen |
 | `user` | `store.go` | One account in the database |
 | `person` | `people.go` | One line of `users.txt` |
 | `people` | `people.go` | All of `users.txt` |
@@ -124,9 +126,9 @@ You don't declare a struct first. You write one:
 return { user: '', rev: 0, items: [] };
 ```
 
-This app uses objects only as plain structs, and defines no classes. There are two shapes to know. `state` is everything the page remembers, described at its declaration. An item is what `newItem` returns, with the same fields as Go's `item` plus `dirty`.
+This app uses objects only as plain structs, and defines no classes. There are three shapes to know. `state` is everything the page remembers, described at its declaration. A list is what `newList` returns and an item is what `newItem` returns, with the same fields as Go's `list` and `item` plus `dirty`.
 
-A variable holds a reference to an object, like a pointer. After `const item = findItem(id)`, changing `item.done` changes the item in the list. That is why `copyItem` exists: `const b = a` would give two names for one object.
+A variable holds a reference to an object, like a pointer. After `const item = findItem(id)`, changing `item.done` changes the item in the list. That is why `copyOf` exists: `const b = a` would give two names for one object, but `{ ...a }` makes a new object with the same fields. C++ is the other way around, because `Item b = a;` already copies a struct.
 
 ### `===`
 
@@ -143,6 +145,22 @@ state.items.find((item) => item.id === id)
 ```
 
 Read it as "find the item for which `item.id === id`". Unlike a C function pointer, it can use variables from around it, such as `id` here. This is how each row's delete button in `makeRow` remembers which item it belongs to.
+
+### `filter`, `map` and `find` instead of loops
+
+These are built into every array and take a function, a bit like the ones in C++'s `<algorithm>`. `doneIds` uses two in a row:
+
+```js
+return state.items
+  .filter((item) => item.list === state.current && item.done && !item.deleted)
+  .map((item) => item.id);
+```
+
+`filter` returns a new array with only the elements for which the function is true. `map` returns a new array with the function's result for each element. Neither changes the original.
+
+### One function for two kinds of object
+
+`mergeInto` works on lists and on items. In C++ that would need a template or a shared base class. JavaScript only looks up a field by name when the line runs, so any object with an `id` and a `dirty` will do.
 
 ### Events, not a loop
 
@@ -162,10 +180,32 @@ A reply from the server can take seconds. `await` pauses this one function until
 
 To change what's on the screen, change `state` and call `render()`. Don't edit the lists on the page directly. The page and the data then can't disagree.
 
+## How the lists are stored
+
+The database has three tables for this, all in `store.go`:
+
+- **`lists`** has one row for each list, with its name and its rule for checked items.
+- **`items`** has one row for each to-do. `list_id` says which list it is on, like a pointer stored as a value.
+- **`members`** has one row for each pair of a person and a list they can see.
+
+Today every list has exactly one member. The separate table is there so that a list can be shared later by adding a row.
+
+A `JOIN` puts two tables side by side. This one, from `firstList`, matches each list with its rows in `members`, then keeps those of one person:
+
+```sql
+SELECT id FROM lists JOIN members ON list_id = id WHERE user_id = ? AND NOT deleted
+```
+
+The `?` is filled in by the database library. Never paste text into SQL yourself, because text from a visitor could then change the command.
+
+**Changing the layout.** The database remembers its version number. `migrate` runs `upgradeToVersion2` on a version 1 database, after saving a copy next to it. It is all one transaction (`tx`), which means either every step happens or none does.
+
+**Checking something off** is decided in `toggleItem` in `app.js`. If the list has `removeDone`, the item is deleted. Otherwise it is marked `done` and moves below. The server only stores the rule.
+
 ## Three ideas used in both
 
 - **Revisions.** The server gives every saved change the next number. A browser says "the newest I have is 41" and gets only what came after.
-- **Deleting leaves a marker.** The server clears the text but keeps a row marked `deleted`. Without it, your other devices would never learn that the item had gone.
+- **Deleting leaves a marker.** The server clears the text but keeps a row marked `deleted`. Without it, your other devices would never learn that the item had gone. A deleted list keeps a marker too, and its items are removed with it. Deleting a list is final on the server, so Undo makes a new list with the same contents.
 - **Never trust the browser.** Anyone can send the server any message without using the page. So the server checks everything itself, even what the page already checked.
 
 ## Try it

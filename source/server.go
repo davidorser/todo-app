@@ -20,8 +20,9 @@ import (
 const (
 	cookieName  = "todo_session"
 	maxBody     = 2_000_000 // bytes in one request
-	maxChanges  = 200       // changed items in one request
+	maxChanges  = 200       // changed items in one request, and the same for lists
 	maxText     = 500       // length of one to-do, see textLength
+	maxListName = 60        // length of a list's name
 	maxFailures = 10        // wrong passwords allowed per address in failureWindow
 
 	failureWindow = 15 * time.Minute
@@ -32,7 +33,8 @@ const (
 //go:embed web
 var webFiles embed.FS
 
-var itemID = regexp.MustCompile(`^[A-Za-z0-9-]{1,64}$`)
+// What the ids of items and lists look like.
+var validID = regexp.MustCompile(`^[A-Za-z0-9-]{1,64}$`)
 
 // server holds what the request handlers below need.
 type server struct {
@@ -274,14 +276,16 @@ func (s *server) setCookie(w http.ResponseWriter, r *http.Request, value string,
 // Syncing lists
 
 type syncRequest struct {
-	User    string `json:"user"`  // who the browser thinks is signed in, if anyone
-	Since   int64  `json:"since"` // the newest revision the browser has
-	Changes []item `json:"changes"`
+	User    string `json:"user"`    // who the browser thinks is signed in, if anyone
+	Since   int64  `json:"since"`   // the newest revision the browser has
+	Lists   []list `json:"lists"`   // changed lists
+	Changes []item `json:"changes"` // changed items
 }
 
 type syncReply struct {
 	User  string `json:"user"`
 	Rev   int64  `json:"rev"`
+	Lists []list `json:"lists"`
 	Items []item `json:"items"`
 }
 
@@ -317,25 +321,44 @@ func (s *server) sync(w http.ResponseWriter, r *http.Request) {
 		sendError(w, http.StatusConflict, "other_user")
 		return
 	}
-	if !changesAreValid(request.Changes) {
+	if !listsAreValid(request.Lists) || !itemsAreValid(request.Changes) {
 		sendError(w, http.StatusBadRequest, "bad_request")
 		return
 	}
 
-	rev, items, err := s.store.sync(account.id, request.Since, request.Changes)
+	newer, err := s.store.sync(account.id, request.Since, request.Lists, request.Changes)
 	if err != nil {
 		sendServerError(w, err)
 		return
 	}
-	sendJSON(w, http.StatusOK, syncReply{User: account.name, Rev: rev, Items: items})
+	sendJSON(w, http.StatusOK, syncReply{User: account.name, Rev: newer.rev, Lists: newer.lists, Items: newer.items})
 }
 
-func changesAreValid(changes []item) bool {
-	if len(changes) > maxChanges {
+func listsAreValid(lists []list) bool {
+	if len(lists) > maxChanges {
 		return false
 	}
-	for _, change := range changes {
-		if !itemID.MatchString(change.ID) || textLength(change.Text) > maxText || change.Created < 0 {
+	for _, change := range lists {
+		if !validID.MatchString(change.ID) || textLength(change.Name) > maxListName || change.Created < 0 {
+			return false
+		}
+		if strings.TrimSpace(change.Name) == "" && !change.Deleted {
+			return false
+		}
+	}
+	return true
+}
+
+func itemsAreValid(items []item) bool {
+	if len(items) > maxChanges {
+		return false
+	}
+	for _, change := range items {
+		if !validID.MatchString(change.ID) || textLength(change.Text) > maxText || change.Created < 0 {
+			return false
+		}
+		// An empty list means "wherever it is now", see saveItem.
+		if change.List != "" && !validID.MatchString(change.List) {
 			return false
 		}
 	}

@@ -1,6 +1,6 @@
 # To-do app
 
-A small to-do list for phones and computers. One Go program serves the web page, handles sign-in and keeps everyone's lists in a SQLite file.
+Small to-do lists for phones and computers. Each list can keep its checked items, as for packing, or remove them, as for groceries. One Go program serves the web page, handles sign-in and keeps everyone's lists in a SQLite file.
 
 | Where | What it is |
 |---|---|

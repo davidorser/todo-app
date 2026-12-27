@@ -16,9 +16,12 @@
 </head>
 <body>
   <main>
-    <header>
-      <h1>To-Do</h1>
+    <nav id="lists" aria-label="Lists" hidden></nav>
+
+    <header id="list-header">
+      <h1 id="title">To-Do</h1>
       <p id="count" role="status"></p>
+      <button type="button" id="edit-list" class="quiet" hidden>Edit list</button>
     </header>
 
     <p id="problem" role="alert" hidden></p>
@@ -42,10 +45,26 @@
       <button type="button" id="switch-form" class="quiet">First time here?</button>
     </form>
 
+    <form id="list-form" hidden>
+      <h2 id="list-form-title"></h2>
+      <label for="list-name">Name</label>
+      <input id="list-name" type="text" maxlength="60" autocomplete="off" enterkeyhint="done" required>
+      <fieldset>
+        <legend>When I check something off</legend>
+        <label><input type="radio" name="rule" id="rule-keep" checked> Keep it under Done, as for packing</label>
+        <label><input type="radio" name="rule" id="rule-remove"> Remove it, as for groceries</label>
+      </fieldset>
+      <div class="buttons">
+        <button type="submit" id="save-list" class="primary"></button>
+        <button type="button" id="cancel-list" class="quiet">Cancel</button>
+        <button type="button" id="delete-list" class="quiet danger">Delete list</button>
+      </div>
+    </form>
+
     <div id="app" hidden>
       <form id="add-form">
         <label class="hidden-label" for="new-item">New to-do</label>
-        <input id="new-item" type="text" maxlength="500" placeholder="What needs doing?" autocomplete="off" enterkeyhint="done">
+        <input id="new-item" type="text" maxlength="500" placeholder="Add an item" autocomplete="off" enterkeyhint="done">
         <button type="submit" class="primary">Add</button>
       </form>
 
@@ -55,6 +74,7 @@
       <section id="done-section" hidden>
         <div class="done-head">
           <h2>Done</h2>
+          <button type="button" id="uncheck-all" class="quiet">Uncheck all</button>
           <button type="button" id="clear-done" class="quiet">Clear done</button>
         </div>
         <ul id="done-list" aria-label="Done"></ul>
