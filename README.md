@@ -5,6 +5,7 @@ Small to-do lists for phones and computers. Each list can keep its checked items
 | Where | What it is |
 |---|---|
 | [DOCKER.md](DOCKER.md) | Install and update it with Docker. Start here. |
+| [CHANGELOG.md](CHANGELOG.md) | What changed in each version |
 | [compose.yaml](compose.yaml) | How Docker runs it: port, folder and user |
 | [source](source) | The Go and JavaScript code, and the `Dockerfile` that packs it |
 | [source/WALKTHROUGH.md](source/WALKTHROUGH.md) | A tour of the code for a C or C++ programmer |
