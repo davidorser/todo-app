@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -10,6 +11,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -92,6 +94,21 @@ func (b *browser) sync(since int, changes ...item) (rev int, items []any) {
 		b.t.Fatalf("sync: %d %v", status, reply)
 	}
 	return int(reply["rev"].(float64)), reply["items"].([]any)
+}
+
+// syncLists also sends changed lists, and returns the lists and items as structs.
+func (b *browser) syncLists(since int, lists []list, items ...item) syncReply {
+	b.t.Helper()
+	status, raw := b.post("sync", map[string]any{"since": since, "lists": lists, "changes": items})
+	if status != 200 {
+		b.t.Fatalf("sync: %d %v", status, raw)
+	}
+	var reply syncReply
+	content, _ := json.Marshal(raw)
+	if err := json.Unmarshal(content, &reply); err != nil {
+		b.t.Fatal(err)
+	}
+	return reply
 }
 
 func TestTwoDevicesShareAList(t *testing.T) {
@@ -211,8 +228,18 @@ func TestBadRequestsAreRefused(t *testing.T) {
 		"bad id":    {{ID: "../x"}},
 		"long text": {{ID: "a", Text: strings.Repeat("é", maxText+1)}},
 		"too many":  tooMany,
+		"bad list":  {{ID: "a", List: "../x"}},
 	} {
 		if status, _ := b.post("sync", map[string]any{"since": 0, "changes": changes}); status != 400 {
+			t.Errorf("%s: %d", name, status)
+		}
+	}
+	for name, change := range map[string]list{
+		"list with a bad id":    {ID: "../x", Name: "x"},
+		"list without a name":   {ID: "a", Name: " "},
+		"list with a long name": {ID: "a", Name: strings.Repeat("é", maxListName+1)},
+	} {
+		if status, _ := b.post("sync", map[string]any{"since": 0, "lists": []list{change}}); status != 400 {
 			t.Errorf("%s: %d", name, status)
 		}
 	}
@@ -243,8 +270,9 @@ func TestManyDevicesSavingAtOnce(t *testing.T) {
 	all.Wait()
 	b := newBrowser(t, web)
 	b.signIn("david")
-	if rev, items := b.sync(0); rev != 200 || len(items) != 200 {
-		t.Fatalf("rev %d with %d items, want 200 of each", rev, len(items))
+	// Making the first list took a revision as well.
+	if rev, items := b.sync(0); rev != 201 || len(items) != 200 {
+		t.Fatalf("rev %d with %d items, want 201 and 200", rev, len(items))
 	}
 
 	copyDir := t.TempDir()
@@ -257,8 +285,8 @@ func TestManyDevicesSavingAtOnce(t *testing.T) {
 	}
 	defer restored.close()
 	account, _ := restored.userByName("david")
-	if _, items, err := restored.sync(account.id, 0, nil); err != nil || len(items) != 200 {
-		t.Fatalf("backup has %d items, error %v", len(items), err)
+	if newer, err := restored.sync(account.id, 0, nil, nil); err != nil || len(newer.items) != 200 {
+		t.Fatalf("backup has %d items, error %v", len(newer.items), err)
 	}
 }
 
@@ -384,5 +412,140 @@ func TestChangingACodeAsksForANewPassword(t *testing.T) {
 	}
 	if got := first("second-code", "third password"); got != 200 {
 		t.Errorf("the second code: %d", got)
+	}
+}
+
+func TestNamedLists(t *testing.T) {
+	web, _, _ := newTestServer(t, "david")
+	phone, laptop := newBrowser(t, web), newBrowser(t, web)
+	phone.signIn("david")
+	laptop.signIn("david")
+
+	start := phone.syncLists(0, nil)
+	if len(start.Lists) != 1 || start.Lists[0].Name != "To-Do" {
+		t.Fatalf("a new account starts with %v", start.Lists)
+	}
+	todo := start.Lists[0].ID
+
+	// A new list and an item on it can arrive together.
+	groceries := list{ID: "groceries", Name: "Groceries", RemoveDone: true, Created: 1 << 50}
+	phone.syncLists(0, []list{groceries}, item{ID: "a", List: "groceries", Text: "Milk"}, item{ID: "b", List: todo, Text: "Call Ann"})
+	got := laptop.syncLists(int(start.Rev), nil)
+	if len(got.Lists) != 1 || got.Lists[0] != groceries {
+		t.Fatalf("laptop got lists %v", got.Lists)
+	}
+	if len(got.Items) != 2 || got.Items[0].List != "groceries" || got.Items[1].List != todo {
+		t.Fatalf("laptop got items %v", got.Items)
+	}
+
+	// A page from before there were lists sends no list. The item must stay put.
+	got = laptop.syncLists(0, nil, item{ID: "a", Text: "Oat milk"}, item{ID: "c", Text: "New"})
+	where := map[string]string{}
+	for _, i := range got.Items {
+		where[i.ID] = i.List
+	}
+	if where["a"] != "groceries" || where["c"] != todo {
+		t.Fatalf("items without a list went to %v", where)
+	}
+
+	// Deleting a list takes its items along, for good.
+	groceries.Deleted = true
+	phone.syncLists(0, []list{groceries})
+	groceries.Deleted = false
+	got = laptop.syncLists(0, []list{groceries}, item{ID: "d", List: "groceries", Text: "Too late"})
+	for _, l := range got.Lists {
+		if l.ID == "groceries" && (!l.Deleted || l.Name != "") {
+			t.Errorf("the deleted list came back: %v", l)
+		}
+	}
+	for _, i := range got.Items {
+		if i.List == "groceries" {
+			t.Errorf("an item of the deleted list is left: %v", i)
+		}
+	}
+}
+
+func TestOtherPeoplesListsAreOutOfReach(t *testing.T) {
+	web, _, _ := newTestServer(t, "david", "ann")
+	david, ann := newBrowser(t, web), newBrowser(t, web)
+	david.signIn("david")
+	ann.signIn("ann")
+	private := list{ID: "private", Name: "Private"}
+	david.syncLists(0, []list{private}, item{ID: "a", List: "private", Text: "secret"})
+
+	for _, try := range []list{
+		{ID: "private", Name: "Ann was here"},
+		{ID: "private", Deleted: true},
+	} {
+		got := ann.syncLists(0, []list{try}, item{ID: "a", List: "private", Text: "changed"}, item{ID: "b", List: "private", Text: "added"})
+		if len(got.Lists) != 1 || got.Lists[0].Name != "To-Do" || len(got.Items) != 0 {
+			t.Fatalf("ann sees %v %v", got.Lists, got.Items)
+		}
+	}
+	got := david.syncLists(0, nil)
+	if len(got.Items) != 1 || got.Items[0].Text != "secret" {
+		t.Fatalf("david's items: %v", got.Items)
+	}
+	for _, l := range got.Lists {
+		if l.ID == "private" && l != private {
+			t.Fatalf("david's list: %v", l)
+		}
+	}
+}
+
+// Builds a database the way version 1 of the app left it, then opens it.
+func TestUpgradeFromOneListEach(t *testing.T) {
+	dir := t.TempDir()
+	old, err := sql.Open("sqlite", databasePath(dir))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := old.Exec(createVersion1 + `
+		INSERT INTO users VALUES (1, 'david', 'x', ''), (2, 'ann', 'x', ''), (3, 'new', 'x', '');
+		INSERT INTO items VALUES (1, 'a', 'Milk', 0, 0, 100, 1), (1, 'b', 'Bread', 1, 0, 200, 7),
+			(1, 'c', '', 0, 1, 300, 8), (2, 'a', 'Call David', 0, 0, 400, 3);`); err != nil {
+		t.Fatal(err)
+	}
+	old.Close()
+
+	for range 2 { // opening it a second time must change nothing
+		s, err := openStore(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		// 8 was David's newest revision, and he must get everything again.
+		david, err := s.sync(1, 8, nil, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := []item{
+			{ID: "a", List: "first-1", Text: "Milk", Created: 100},
+			{ID: "b", List: "first-1", Text: "Bread", Done: true, Created: 200},
+			{ID: "c", List: "first-1", Deleted: true, Created: 300},
+		}
+		if !slices.Equal(david.items, want) || len(david.lists) != 1 || david.lists[0].Name != "To-Do" {
+			t.Fatalf("david has %v %v", david.lists, david.items)
+		}
+		ann, _ := s.sync(2, 3, nil, nil)
+		if len(ann.items) != 1 || ann.items[0].Text != "Call David" {
+			t.Fatalf("ann has %v", ann.items)
+		}
+		if fresh, _ := s.sync(3, 0, nil, nil); len(fresh.lists) != 1 || len(fresh.items) != 0 {
+			t.Fatalf("the empty account has %v %v", fresh.lists, fresh.items)
+		}
+		s.close()
+	}
+
+	copies, _ := filepath.Glob(filepath.Join(dir, "before-lists-*.sqlite3"))
+	if len(copies) != 1 {
+		t.Fatalf("copies of the old database: %v", copies)
+	}
+	kept, _ := sql.Open("sqlite", copies[0])
+	defer kept.Close()
+	var version, count int
+	kept.QueryRow("PRAGMA user_version").Scan(&version)
+	kept.QueryRow("SELECT count(*) FROM items").Scan(&count)
+	if version != 1 || count != 4 {
+		t.Fatalf("the copy is version %d with %d items", version, count)
 	}
 }

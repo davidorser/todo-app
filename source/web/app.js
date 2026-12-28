@@ -1,7 +1,7 @@
 'use strict';
 
-// The server keeps the list. This browser keeps a copy so the app opens at once
-// and works offline. A changed item is "dirty" until the server has it.
+// The server keeps the lists. This browser keeps a copy so the app opens at once
+// and works offline. A changed list or item is "dirty" until the server has it.
 
 const STORAGE_KEY = 'todo.state.v2';
 const UNDO_MS = 7000;
@@ -22,16 +22,21 @@ const PROBLEMS = {
 };
 
 // The app's data. `state` is the part that is saved in the browser:
-//   user   the signed-in name, or '' for nobody
-//   rev    the newest server revision this browser has
-//   items  a list of to-dos, see newItem
+//   user     the signed-in name, or '' for nobody
+//   rev      the newest server revision this browser has
+//   current  the id of the list on the screen, or '' before the first sync
+//   lists    see newList
+//   items    the to-dos of all lists together, see newItem
 let state = loadState();
 
 let needsSignIn = false;
 let firstTime = false; // the sign-in form is asking for a new password
 let offline = false;
 let editingId = ''; // the id of the to-do being edited, or ''
-let undoItems = []; // copies of what was just deleted
+let formOpen = false; // the form for a list's name and rule is showing
+let formListId = ''; // the id of the list in that form, or '' for a new one
+let undoItems = []; // copies of items as they were before the last change
+let undoList = null; // a copy of the list that was just deleted, if one was
 let undoTimer = 0;
 let syncTimer = 0;
 let syncing = false; // a request is on its way
@@ -45,19 +50,35 @@ function $(id) {
 // ---- Data ----
 
 function emptyState() {
-  return { user: '', rev: 0, items: [] };
+  return { user: '', rev: 0, current: '', lists: [], items: [] };
 }
 
 function loadState() {
   try {
     const saved = JSON.parse(localStorage.getItem(STORAGE_KEY));
     if (saved && Array.isArray(saved.items)) {
+      addMissingParts(saved);
       return saved;
     }
   } catch {
     // Storage is off or unreadable. The server has the list.
   }
   return emptyState();
+}
+
+// Data saved by the version with only one list has no lists in it. Until the
+// server has said which lists there are, every item gets list '', which is what
+// the page shows. Revision 0 asks the server for everything.
+function addMissingParts(saved) {
+  if (saved.lists) {
+    return;
+  }
+  saved.lists = [];
+  saved.current = '';
+  saved.rev = 0;
+  for (const item of saved.items) {
+    item.list = '';
+  }
 }
 
 function saveState() {
@@ -73,44 +94,70 @@ function newId() {
   return Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10);
 }
 
-function newItem(text) {
+function newList(name, removeDone) {
   return {
     id: newId(),
-    text: text,
-    done: false,
+    name: name,
+    removeDone: removeDone, // checking an item off removes it
     deleted: false,
     created: Date.now(), // milliseconds since 1970
     dirty: newId(), // '' once the server has this version
   };
 }
 
-function copyItem(item) {
+function newItem(text) {
   return {
-    id: item.id,
-    text: item.text,
-    done: item.done,
-    deleted: item.deleted,
-    created: item.created,
-    dirty: item.dirty,
+    id: newId(),
+    list: state.current,
+    text: text,
+    done: false,
+    deleted: false,
+    created: Date.now(),
+    dirty: newId(),
   };
 }
 
-// Call this after changing an item. The new mark differs from the last one, so
-// that sync can tell if the item changed again while a request was on its way.
-function markDirty(item) {
-  item.dirty = newId();
+// Makes a second object with the same fields. `...` means "all fields of".
+function copyOf(thing) {
+  return { ...thing };
 }
 
-function hasDirtyItems() {
-  return state.items.some((item) => item.dirty);
+// Call this after changing a list or an item. The new mark differs from the last
+// one, so that sync can tell if it changed again while a request was on its way.
+function markDirty(thing) {
+  thing.dirty = newId();
+}
+
+function hasDirty() {
+  return state.lists.some((list) => list.dirty) || state.items.some((item) => item.dirty);
 }
 
 function findItem(id) {
   return state.items.find((item) => item.id === id);
 }
 
-// Call this after changing the list.
-function listChanged() {
+// Finds a list that isn't deleted, or gives undefined.
+function findList(id) {
+  return state.lists.find((list) => list.id === id && !list.deleted);
+}
+
+// The lists to show, oldest first. The server picks the first list the same way.
+function shownLists() {
+  const shown = state.lists.filter((list) => !list.deleted);
+  shown.sort((a, b) => a.created - b.created || (a.id < b.id ? -1 : 1));
+  return shown;
+}
+
+// If the list on the screen is gone, shows the first one.
+function checkCurrent() {
+  if (!findList(state.current)) {
+    const lists = shownLists();
+    state.current = lists.length > 0 ? lists[0].id : '';
+  }
+}
+
+// Call this after changing a list or its items.
+function dataChanged() {
   saveState();
   render();
   syncSoon();
@@ -156,13 +203,15 @@ async function sync() {
   syncAgain = false;
 
   const user = state.user;
-  const sent = [];
-  for (const item of state.items) {
-    if (user && item.dirty && sent.length < MAX_CHANGES) {
-      sent.push(copyItem(item));
-    }
-  }
-  const reply = await ask('sync', { user: user, since: state.rev, changes: sent });
+  const sentLists = user ? copyDirty(state.lists) : [];
+  // An item can't arrive before its list, so a full load of lists goes alone.
+  const sentItems = user && sentLists.length < MAX_CHANGES ? copyDirty(state.items) : [];
+  const reply = await ask('sync', {
+    user: user,
+    since: state.rev,
+    lists: sentLists,
+    changes: sentItems,
+  });
 
   // The app kept running during that await, so things may have changed.
   syncing = false;
@@ -173,7 +222,7 @@ async function sync() {
   offline = false;
   if (!reply.error) {
     state.user = reply.user;
-    mergeReply(reply, sent);
+    mergeReply(reply, sentLists, sentItems);
     saveState();
   } else if (reply.error === 'signed_out') {
     needsSignIn = true;
@@ -194,32 +243,60 @@ async function sync() {
   if (!editingId || needsSignIn) {
     render();
   }
-  if (syncAgain || (!reply.error && hasDirtyItems())) {
+  if (syncAgain || (!reply.error && hasDirty())) {
     syncSoon();
   }
 }
 
-function mergeReply(reply, sent) {
-  // The server has what we sent, unless the item changed again since.
+// Copies what has to be sent, but no more than fits in one request.
+function copyDirty(things) {
+  return things.filter((thing) => thing.dirty).slice(0, MAX_CHANGES).map(copyOf);
+}
+
+function mergeReply(reply, sentLists, sentItems) {
+  if (reply.rev < state.rev) {
+    // The server's database was replaced by an older copy. Send it everything.
+    state.lists.forEach(markDirty);
+    state.items.forEach(markDirty);
+  }
+  // Deleting a list is final, even if we changed it at the same time.
+  for (const incoming of reply.lists) {
+    const list = findList(incoming.id);
+    if (list && incoming.deleted) {
+      list.dirty = '';
+    }
+  }
+  mergeInto(state.lists, sentLists, reply.lists);
+  mergeInto(state.items, sentItems, reply.items);
+
+  // Forget what is deleted once the server knows about it, and items whose list
+  // is gone.
+  state.lists = state.lists.filter((list) => list.dirty || !list.deleted);
+  state.items = state.items.filter((item) => item.dirty || !item.deleted);
+  state.items = state.items.filter((item) => item.list === '' || findList(item.list));
+  state.rev = reply.rev;
+  checkCurrent();
+}
+
+// Works on lists and on items, because both have `id` and `dirty`.
+function mergeInto(ours, sent, newer) {
+  // The server has what we sent, unless it changed again since.
   for (const copy of sent) {
-    const item = findItem(copy.id);
-    if (item && item.dirty === copy.dirty) {
-      item.dirty = '';
+    const thing = ours.find((other) => other.id === copy.id);
+    if (thing && thing.dirty === copy.dirty) {
+      thing.dirty = '';
     }
   }
   // Take the server's version of everything we haven't changed ourselves.
-  for (const incoming of reply.items) {
+  for (const incoming of newer) {
     incoming.dirty = '';
-    const index = state.items.findIndex((item) => item.id === incoming.id);
+    const index = ours.findIndex((thing) => thing.id === incoming.id);
     if (index === -1) {
-      state.items.push(incoming);
-    } else if (!state.items[index].dirty) {
-      state.items[index] = incoming;
+      ours.push(incoming);
+    } else if (!ours[index].dirty) {
+      ours[index] = incoming;
     }
   }
-  // Forget deleted items once the server knows about them.
-  state.items = state.items.filter((item) => item.dirty || !item.deleted);
-  state.rev = reply.rev;
 }
 
 // ---- Drawing the page ----
@@ -227,15 +304,22 @@ function mergeReply(reply, sent) {
 // Redraws everything from `state`. Nothing else decides what the lists show.
 function render() {
   const signedIn = state.user && !needsSignIn;
-  $('app').hidden = !signedIn;
+  $('app').hidden = !signedIn || formOpen;
+  $('list-form').hidden = !signedIn || !formOpen;
+  $('lists').hidden = !signedIn;
   $('sign-in').hidden = !needsSignIn;
   $('insecure').hidden = window.isSecureContext;
+  const list = findList(state.current);
+  $('list-header').hidden = Boolean(signedIn && formOpen); // the form has its own title
+  $('edit-list').hidden = !signedIn || !list;
+  $('title').textContent = signedIn && list ? list.name : 'To-Do';
   if (!signedIn) {
     $('count').textContent = '';
     return;
   }
 
-  const shown = state.items.filter((item) => !item.deleted);
+  renderListButtons();
+  const shown = state.items.filter((item) => item.list === state.current && !item.deleted);
   shown.sort((a, b) => b.created - a.created); // newest first
   $('open-list').replaceChildren();
   $('done-list').replaceChildren();
@@ -260,11 +344,31 @@ function render() {
   $('saved').textContent = savedText();
 }
 
+function renderListButtons() {
+  $('lists').replaceChildren();
+  for (const list of shownLists()) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = list.name;
+    if (list.id === state.current) {
+      button.setAttribute('aria-current', 'true');
+    }
+    button.addEventListener('click', () => showList(list.id));
+    $('lists').append(button);
+  }
+  const add = document.createElement('button');
+  add.type = 'button';
+  add.id = 'new-list';
+  add.textContent = '+ New list';
+  add.addEventListener('click', () => openListForm(''));
+  $('lists').append(add);
+}
+
 function savedText() {
   if (offline) {
-    return hasDirtyItems() ? 'Offline. Your changes will be sent later.' : 'Offline.';
+    return hasDirty() ? 'Offline. Your changes will be sent later.' : 'Offline.';
   }
-  return hasDirtyItems() ? 'Saving\u2026' : 'Saved. Signed in as ' + state.user;
+  return hasDirty() ? 'Saving\u2026' : 'Saved. Signed in as ' + state.user;
 }
 
 // Makes the page elements for one to-do: checkbox, text and delete button.
@@ -288,7 +392,7 @@ function makeRow(item) {
   remove.textContent = '\u00d7';
   remove.title = 'Delete';
   remove.setAttribute('aria-label', 'Delete: ' + item.text);
-  remove.addEventListener('click', () => deleteItems([item.id]));
+  remove.addEventListener('click', () => deleteItems([item.id], 'Deleted'));
 
   const text = item.id === editingId ? makeEditBox(item) : makeTextButton(item);
   row.append(checkArea, text, remove);
@@ -341,16 +445,104 @@ function focusRow(id, part) {
   }
 }
 
-// ---- Changing the list ----
+// ---- Changing lists ----
+
+function showList(id) {
+  state.current = id;
+  formOpen = false;
+  saveState();
+  render();
+  currentListButton().focus({ preventScroll: true });
+  scrollToCurrentList();
+}
+
+function currentListButton() {
+  return document.querySelector('#lists [aria-current]');
+}
+
+// The row of lists can be wider than a phone.
+function scrollToCurrentList() {
+  currentListButton().scrollIntoView({ block: 'nearest', inline: 'nearest' });
+}
+
+// Opens the form for the list with this id, or for a new list if it is ''.
+function openListForm(id) {
+  const list = findList(id);
+  formOpen = true;
+  formListId = id;
+  $('list-form-title').textContent = list ? 'Edit list' : 'New list';
+  $('list-name').value = list ? list.name : '';
+  $('rule-remove').checked = Boolean(list && list.removeDone);
+  $('rule-keep').checked = !$('rule-remove').checked;
+  $('save-list').textContent = list ? 'Save' : 'Create list';
+  // There is always at least one list, so the last one can't be deleted.
+  $('delete-list').hidden = !list || shownLists().length === 1;
+  render();
+  $('list-name').focus();
+}
+
+function closeListForm() {
+  formOpen = false;
+  render();
+}
+
+function saveListForm() {
+  const name = $('list-name').value.trim();
+  if (!name) {
+    $('list-name').value = ''; // spaces only
+    $('list-name').focus();
+    return;
+  }
+  const removeDone = $('rule-remove').checked;
+  const list = findList(formListId);
+  if (list) {
+    list.name = name;
+    list.removeDone = removeDone;
+    markDirty(list);
+  } else if (!formListId) {
+    const added = newList(name, removeDone);
+    state.lists.push(added);
+    state.current = added.id;
+  }
+  // Otherwise another device deleted the list while the form was open.
+  formOpen = false;
+  dataChanged();
+  scrollToCurrentList();
+  $('new-item').focus();
+}
+
+function deleteList(id) {
+  const list = findList(id);
+  if (!list || shownLists().length === 1) {
+    closeListForm(); // it changed on another device while the form was open
+    return;
+  }
+  const listCopy = copyOf(list);
+  const itemCopies = state.items.filter((item) => item.list === id && !item.deleted).map(copyOf);
+  list.deleted = true;
+  markDirty(list);
+  state.items = state.items.filter((item) => item.list !== id); // the server does the same
+  checkCurrent();
+  formOpen = false;
+  dataChanged();
+  offerUndo('Deleted ' + list.name, itemCopies, listCopy);
+}
+
+// ---- Changing items ----
 
 function toggleItem(id) {
   const item = findItem(id);
   if (!item) {
     return;
   }
+  const list = findList(item.list);
+  if (list && list.removeDone && !item.done) {
+    deleteItems([id], 'Checked off');
+    return;
+  }
   item.done = !item.done;
   markDirty(item);
-  listChanged();
+  dataChanged();
   focusRow(id, '.check input');
 }
 
@@ -388,24 +580,50 @@ function finishEdit(newText, keepFocus) {
   }
 }
 
-function deleteItems(ids) {
-  undoItems = [];
+// `verb` is what the Undo bar says happened, such as 'Deleted'.
+function deleteItems(ids, verb) {
+  const copies = [];
   for (const id of ids) {
     const item = findItem(id);
     if (item && !item.deleted) {
-      undoItems.push(copyItem(item));
+      copies.push(copyOf(item));
       item.deleted = true;
       markDirty(item);
     }
   }
-  if (undoItems.length === 0) {
+  if (copies.length === 0) {
     return;
   }
-  listChanged();
+  dataChanged();
+  offerUndo(verb + ' ' + (copies.length === 1 ? copies[0].text : copies.length + ' items'), copies, null);
+}
 
-  $('undo-text').textContent = undoItems.length === 1
-    ? 'Deleted 1 item'
-    : 'Deleted ' + undoItems.length + ' items';
+// The ids of the checked items on the list that is showing.
+function doneIds() {
+  return state.items
+    .filter((item) => item.list === state.current && item.done && !item.deleted)
+    .map((item) => item.id);
+}
+
+function uncheckAll() {
+  const copies = [];
+  for (const id of doneIds()) {
+    const item = findItem(id);
+    copies.push(copyOf(item));
+    item.done = false;
+    markDirty(item);
+  }
+  dataChanged();
+  offerUndo('Unchecked ' + (copies.length === 1 ? copies[0].text : copies.length + ' items'), copies, null);
+}
+
+// ---- Undo ----
+
+// `items` are copies from before the change. `list` is a copy too, or null.
+function offerUndo(text, items, list) {
+  undoItems = items;
+  undoList = list;
+  $('undo-text').textContent = text;
   $('undo-bar').hidden = false;
   clearTimeout(undoTimer);
   undoTimer = setTimeout(hideUndo, UNDO_MS);
@@ -414,7 +632,28 @@ function deleteItems(ids) {
 function hideUndo() {
   clearTimeout(undoTimer);
   undoItems = [];
+  undoList = null;
   $('undo-bar').hidden = true;
+}
+
+function undo() {
+  if (undoList) {
+    // Deleting a list is final on the server, so it comes back under a new id.
+    undoList.id = newId();
+    markDirty(undoList);
+    state.lists.push(undoList);
+    state.current = undoList.id;
+    for (const item of undoItems) {
+      item.list = undoList.id;
+    }
+  }
+  for (const item of undoItems) {
+    markDirty(item);
+    state.items = state.items.filter((other) => other.id !== item.id);
+    state.items.push(item);
+  }
+  hideUndo();
+  dataChanged();
 }
 
 // ---- The sign-in form ----
@@ -496,11 +735,11 @@ async function submitSignIn() {
 }
 
 async function signOut() {
-  if (hasDirtyItems()) {
+  if (hasDirty()) {
     await sync();
   }
   let reply = { error: 'unreachable' };
-  if (!hasDirtyItems()) {
+  if (!hasDirty()) {
     reply = await ask('sign-out', {});
   }
   if (reply.error) {
@@ -508,7 +747,8 @@ async function signOut() {
     return;
   }
   hideUndo();
-  state = emptyState(); // leave no copy of the list in this browser
+  formOpen = false;
+  state = emptyState(); // leave no copy of the lists in this browser
   needsSignIn = true;
   saveState();
   render();
@@ -522,30 +762,22 @@ $('add-form').addEventListener('submit', (event) => {
   const text = $('new-item').value.trim();
   if (text) {
     state.items.push(newItem(text));
-    listChanged();
+    dataChanged();
     $('new-item').value = '';
   }
   $('new-item').focus();
 });
 
-$('clear-done').addEventListener('click', () => {
-  const ids = [];
-  for (const item of state.items) {
-    if (item.done) {
-      ids.push(item.id);
-    }
-  }
-  deleteItems(ids);
-});
+$('clear-done').addEventListener('click', () => deleteItems(doneIds(), 'Deleted'));
+$('uncheck-all').addEventListener('click', uncheckAll);
+$('undo').addEventListener('click', undo);
 
-$('undo').addEventListener('click', () => {
-  for (const item of undoItems) {
-    markDirty(item);
-    state.items = state.items.filter((other) => other.id !== item.id);
-    state.items.push(item);
-  }
-  hideUndo();
-  listChanged();
+$('edit-list').addEventListener('click', () => openListForm(state.current));
+$('cancel-list').addEventListener('click', closeListForm);
+$('delete-list').addEventListener('click', () => deleteList(formListId));
+$('list-form').addEventListener('submit', (event) => {
+  event.preventDefault();
+  saveListForm();
 });
 
 $('sign-in').addEventListener('submit', (event) => {
@@ -566,10 +798,15 @@ window.addEventListener('storage', (event) => {
     return;
   }
   const oldUser = state.user;
+  const oldCurrent = state.current;
   state = loadState();
+  if (findList(oldCurrent)) {
+    state.current = oldCurrent; // each tab can show a different list
+  }
   if (state.user !== oldUser) {
     needsSignIn = !state.user;
     editingId = '';
+    formOpen = false;
     hideUndo();
   }
   if (!editingId) {

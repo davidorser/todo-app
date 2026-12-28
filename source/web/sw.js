@@ -4,7 +4,7 @@
 // The server's copy is used when it answers, so updating the app only means
 // replacing the program on the server.
 const PREFIX = 'todo:' + self.registration.scope + ':';
-const CACHE = PREFIX + 'v3';
+const CACHE = PREFIX + 'v4';
 const WAIT_MS = 3000;
 const FILES = [
   './',
