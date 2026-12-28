@@ -19,10 +19,11 @@ import (
 
 const (
 	cookieName  = "todo_session"
-	maxBody     = 2_000_000 // bytes in one request
+	maxBody     = 3_000_000 // bytes in one request, enough for maxChanges full items
 	maxChanges  = 200       // changed items in one request, and the same for lists
 	maxText     = 500       // length of one to-do, see textLength
 	maxListName = 60        // length of a list's name
+	maxExtra    = 10_000    // bytes of extra details on one item
 	maxFailures = 10        // wrong passwords allowed per address in failureWindow
 
 	failureWindow = 15 * time.Minute
@@ -66,6 +67,10 @@ func newHandler(st *store, p *people, behindProxy bool) (http.Handler, error) {
 	mux.HandleFunc("POST /api/first-sign-in", s.firstSignIn)
 	mux.HandleFunc("POST /api/sign-out", s.signOut)
 	mux.HandleFunc("POST /api/sync", s.sync)
+	mux.HandleFunc("POST /api/share", s.share)
+	mux.HandleFunc("POST /api/unshare", s.unshare)
+	mux.HandleFunc("POST /api/find", s.find)
+	mux.HandleFunc("POST /api/add", s.add)
 	// Refuses requests that other web sites try to make in the visitor's name.
 	protected := http.NewCrossOriginProtection().Handler(mux)
 	return addHeaders(protected), nil
@@ -273,6 +278,35 @@ func (s *server) setCookie(w http.ResponseWriter, r *http.Request, value string,
 	})
 }
 
+// signedIn finds out who sent a request. If nobody is signed in, it sends an
+// error reply and returns false.
+func (s *server) signedIn(w http.ResponseWriter, r *http.Request) (user, bool) {
+	account, err := s.store.userBySession(sessionToken(r), time.Now())
+	if errors.Is(err, errNoUser) {
+		sendError(w, http.StatusUnauthorized, "signed_out")
+		return account, false
+	}
+	if err != nil {
+		sendServerError(w, err)
+		return account, false
+	}
+	// Checked every time, so an edit to users.txt works at once.
+	found, listed, err := s.people.find(account.name)
+	if err != nil {
+		sendServerError(w, err)
+		return account, false
+	}
+	if !listed {
+		sendError(w, http.StatusUnauthorized, "signed_out")
+		return account, false
+	}
+	if found.mustUseCode(account) {
+		sendError(w, http.StatusUnauthorized, "new_code")
+		return account, false
+	}
+	return account, true
+}
+
 // Syncing lists
 
 type syncRequest struct {
@@ -283,10 +317,12 @@ type syncRequest struct {
 }
 
 type syncReply struct {
-	User  string `json:"user"`
-	Rev   int64  `json:"rev"`
-	Lists []list `json:"lists"`
-	Items []item `json:"items"`
+	User    string   `json:"user"`
+	Rev     int64    `json:"rev"`
+	Lists   []list   `json:"lists"`
+	Items   []item   `json:"items"`
+	Mine    []string `json:"mine"`    // the ids of all this person's lists
+	Waiting int      `json:"waiting"` // shared lists they haven't added yet
 }
 
 func (s *server) sync(w http.ResponseWriter, r *http.Request) {
@@ -294,27 +330,8 @@ func (s *server) sync(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, &request) {
 		return
 	}
-	account, err := s.store.userBySession(sessionToken(r), time.Now())
-	if errors.Is(err, errNoUser) {
-		sendError(w, http.StatusUnauthorized, "signed_out")
-		return
-	}
-	if err != nil {
-		sendServerError(w, err)
-		return
-	}
-	// Checked every time, so an edit to users.txt works at once.
-	found, listed, err := s.people.find(account.name)
-	if err != nil {
-		sendServerError(w, err)
-		return
-	}
-	if !listed {
-		sendError(w, http.StatusUnauthorized, "signed_out")
-		return
-	}
-	if found.mustUseCode(account) {
-		sendError(w, http.StatusUnauthorized, "new_code")
+	account, ok := s.signedIn(w, r)
+	if !ok {
 		return
 	}
 	if request.User != "" && request.User != account.name {
@@ -331,7 +348,14 @@ func (s *server) sync(w http.ResponseWriter, r *http.Request) {
 		sendServerError(w, err)
 		return
 	}
-	sendJSON(w, http.StatusOK, syncReply{User: account.name, Rev: newer.rev, Lists: newer.lists, Items: newer.items})
+	sendJSON(w, http.StatusOK, syncReply{
+		User:    account.name,
+		Rev:     newer.rev,
+		Lists:   newer.lists,
+		Items:   newer.items,
+		Mine:    newer.mine,
+		Waiting: newer.waiting,
+	})
 }
 
 func listsAreValid(lists []list) bool {
@@ -361,6 +385,10 @@ func itemsAreValid(items []item) bool {
 		if change.List != "" && !validID.MatchString(change.List) {
 			return false
 		}
+		// It is JSON already, or readJSON would have failed. It must be an object.
+		if len(change.Extra) > maxExtra || (len(change.Extra) > 0 && change.Extra[0] != '{') {
+			return false
+		}
 	}
 	return true
 }
@@ -376,6 +404,123 @@ func textLength(text string) int {
 		}
 	}
 	return n
+}
+
+// Sharing lists
+
+// shareRequest is for both share and unshare.
+type shareRequest struct {
+	List string `json:"list"` // the list's id
+	Name string `json:"name"` // the other person
+}
+
+func (s *server) share(w http.ResponseWriter, r *http.Request) {
+	var request shareRequest
+	if !readJSON(w, r, &request) {
+		return
+	}
+	account, ok := s.signedIn(w, r)
+	if !ok {
+		return
+	}
+	name := strings.TrimSpace(request.Name)
+	_, listed, err := s.people.find(name)
+	if err != nil {
+		sendServerError(w, err)
+		return
+	}
+	other, err := s.store.userByName(name)
+	if errors.Is(err, errNoUser) || !listed {
+		sendError(w, http.StatusNotFound, "unknown_person")
+		return
+	}
+	if err != nil {
+		sendServerError(w, err)
+		return
+	}
+	if other.id == account.id {
+		sendError(w, http.StatusBadRequest, "own_name")
+		return
+	}
+	sendResult(w, s.store.share(account.id, request.List, other.id))
+}
+
+// unshare also works for people who are no longer in users.txt.
+func (s *server) unshare(w http.ResponseWriter, r *http.Request) {
+	var request shareRequest
+	if !readJSON(w, r, &request) {
+		return
+	}
+	account, ok := s.signedIn(w, r)
+	if !ok {
+		return
+	}
+	other, err := s.store.userByName(request.Name)
+	if errors.Is(err, errNoUser) {
+		sendError(w, http.StatusNotFound, "unknown_person")
+		return
+	}
+	if err != nil {
+		sendServerError(w, err)
+		return
+	}
+	sendResult(w, s.store.unshare(account.id, request.List, other.id))
+}
+
+type addRequest struct {
+	List string `json:"list"`
+}
+
+func (s *server) add(w http.ResponseWriter, r *http.Request) {
+	var request addRequest
+	if !readJSON(w, r, &request) {
+		return
+	}
+	account, ok := s.signedIn(w, r)
+	if !ok {
+		return
+	}
+	sendResult(w, s.store.add(account.id, request.List))
+}
+
+// sendResult replies to a request that has nothing to send back but "it worked".
+func sendResult(w http.ResponseWriter, err error) {
+	if errors.Is(err, errNotAllowed) {
+		// The same reply whether the list exists or not, so that nobody can find
+		// out about lists that aren't shared with them.
+		sendError(w, http.StatusNotFound, "no_list")
+		return
+	}
+	if err != nil {
+		sendServerError(w, err)
+		return
+	}
+	sendJSON(w, http.StatusOK, struct{}{})
+}
+
+type findRequest struct {
+	Text string `json:"text"` // part of a name, or a whole code
+}
+
+type findReply struct {
+	Lists []foundList `json:"lists"`
+}
+
+func (s *server) find(w http.ResponseWriter, r *http.Request) {
+	var request findRequest
+	if !readJSON(w, r, &request) {
+		return
+	}
+	account, ok := s.signedIn(w, r)
+	if !ok {
+		return
+	}
+	found, err := s.store.find(account.id, request.Text)
+	if err != nil {
+		sendServerError(w, err)
+		return
+	}
+	sendJSON(w, http.StatusOK, findReply{Lists: found})
 }
 
 // Limiting password guesses

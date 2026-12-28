@@ -48,7 +48,8 @@ Without HTTPS, passwords and lists cross the network unencrypted. Until you set 
 ## People and passwords
 
 - **Setup codes:** a code is needed only the first time, together with a new password. Without a code, anyone who guesses a listed name could sign in first and take the account.
-- **Remove someone:** delete their line in `users.txt`. They are locked out at once. Their list stays in the database and comes back if you add the name again.
+- **Remove someone:** delete their line in `users.txt`. They are locked out at once. Their lists stay in the database and come back if you add the name again. Lists they shared keep working for the others.
+- **Sharing a list:** both people need a line in `users.txt`, and the other person must have signed in once before a list can be shared with them.
 - **Forgotten password, or a new one needed:** put a different setup code after the name in `users.txt`, or add one if there was none. The old password stops working and the person is signed out on every device. The app then asks them for the new code and a new password. Their list is kept.
 - **Used codes:** you can leave a used code in the file or take it out. Neither changes anything.
 
