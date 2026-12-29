@@ -183,6 +183,33 @@ A reply from the server can take seconds. `await` pauses this one function until
 
 To change what's on the screen, change `state` and call `render()`. Don't edit the lists on the page directly. The page and the data then can't disagree.
 
+## One page, two layouts
+
+A phone shows either all your lists or one of them. A computer shows both side by side. There is only one page for this, and most of the work is done by `style.css`.
+
+`index.html` has two boxes inside `<main>`: `lists` and `content`. A **media query** in `style.css` is an `if` on the size of the window:
+
+```css
+@media (max-width: 47.99rem) {
+  main:not(.choosing) #lists { display: none; }
+  main.choosing #content { display: none; }
+}
+```
+
+Read it as "if the window is narrow, hide `lists`, unless `<main>` has the class `choosing`, and then hide `content`". A `rem` is the browser's normal text size, usually 16 pixels, so the limit is about 768 pixels.
+
+`#ifdef` in C also picks between two versions, but once, when you compile. The browser checks a media query all the time, so turning a phone sideways can switch the layout without any JavaScript.
+
+A CSS **class** has nothing to do with a C++ class. It is only a label on a part of the page that `style.css` can look for. `render` puts this one on or takes it off:
+
+```js
+document.querySelector('main').classList.toggle('choosing', signedIn && choosingList);
+```
+
+`choosingList` is an ordinary true or false variable. `chooseList` sets it when you press "All lists", and `showList` clears it when you pick one. On a wide screen the class makes no difference, because no rule there mentions it.
+
+When two CSS rules disagree and are equally specific, the later one in the file wins. That is why the rule that hides `all-lists` on wide screens comes after the one that shows it.
+
 ## How the lists are stored
 
 The database has three tables for this, all in `store.go`:

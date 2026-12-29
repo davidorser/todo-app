@@ -4,9 +4,28 @@ What changed in each version of the to-do app, newest first. Every change to the
 
 The number in brackets is the git commit where that version ends. The newest version has only a link to its pull request, which shows the commit once it is merged. [DOCKER.md](DOCKER.md#update-it) explains how to update, and how to go back to an older version.
 
+## Version 4: a better way to switch lists
+
+28 December 2026 (not merged yet, on the `list-switcher` branch)
+
+**Changed**
+
+- The row of list buttons at the top is gone. Lists now run down the page, so there is room for as many as you like, with their full names.
+- On a phone, **All lists** above the list's name opens a screen with every list. Tap one to open it.
+- On a computer, or a tablet that is wide enough, the lists stay in a column on the left.
+- **New list** and **Find a list** are below the lists.
+
+**Added**
+
+- Each list shows how many things are left to do, whether you share it, and whose it is if someone shared it with you.
+
+**Before you update**
+
+- Nothing to prepare. The database layout is the same as in version 3.
+
 ## Version 3: sharing lists
 
-28 December 2026 ([PR 2](https://github.com/davidorser/todo-app/pull/2))
+28 December 2026 (`6906386`, [PR 2](https://github.com/davidorser/todo-app/pull/2))
 
 **Added**
 

@@ -40,6 +40,7 @@ let offline = false;
 let editingId = ''; // the id of the to-do being edited, or ''
 let panel = ''; // the form that covers the to-dos: 'list', 'share', 'find' or ''
 let panelListId = ''; // the id of the list in that form, or '' for a new one
+let choosingList = false; // a phone is showing all lists instead of one
 let foundLists = null; // the lists found by the last search, or null while it runs
 let foundText = ''; // what that search was for
 let waiting = 0; // how many lists others have shared with us that we haven't added
@@ -355,6 +356,9 @@ function render() {
   $('share-form').hidden = !signedIn || panel !== 'share';
   $('find-form').hidden = !signedIn || panel !== 'find';
   $('lists').hidden = !signedIn;
+  $('all-lists').hidden = !signedIn || panel !== '';
+  // style.css uses this class on narrow screens only.
+  document.querySelector('main').classList.toggle('choosing', signedIn && choosingList);
   $('waiting').hidden = !signedIn || waiting === 0 || panel === 'find';
   $('sign-in').hidden = !needsSignIn;
   $('insecure').hidden = window.isSecureContext;
@@ -411,20 +415,37 @@ function render() {
   $('saved').textContent = savedText();
 }
 
+// Draws the button for each list, with a line such as "3 to do, from ann".
 function renderListButtons() {
-  $('lists').replaceChildren();
+  // Redrawing replaces the buttons, so the keyboard focus has to be put back.
+  const focusedId = document.activeElement ? document.activeElement.dataset.list : '';
+  $('list-buttons').replaceChildren();
   for (const list of shownLists()) {
     const button = makeButton(list.name, () => showList(list.id));
+    button.dataset.list = list.id;
     if (list.id === state.current) {
       button.setAttribute('aria-current', 'true');
     }
-    $('lists').append(button);
+    const small = document.createElement('small');
+    small.textContent = listDetails(list);
+    button.append(small);
+    const row = document.createElement('li');
+    row.append(button);
+    $('list-buttons').append(row);
+    if (list.id === focusedId) {
+      button.focus({ preventScroll: true });
+    }
   }
-  const add = makeButton('+ New list', () => openListForm(''));
-  add.className = 'extra';
-  const find = makeButton('Find a list', openFindForm);
-  find.className = 'extra';
-  $('lists').append(add, find);
+  $('find-list').textContent = 'Find a list' + (waiting > 0 ? ' (' + waiting + ' new)' : '');
+}
+
+function listDetails(list) {
+  const openItems = state.items.filter((item) => item.list === list.id && !item.done && !item.deleted);
+  const count = openItems.length > 0 ? openItems.length + ' to do' : 'Nothing to do';
+  if (!isMine(list)) {
+    return count + ', from ' + list.owner;
+  }
+  return count + (list.people.length > 0 ? ', shared' : '');
 }
 
 function makeButton(text, whenClicked) {
@@ -581,20 +602,39 @@ function showList(id) {
   state.current = id;
   checkCurrent(); // in case it has gone meanwhile
   panel = '';
+  choosingList = false;
   showProblem('');
   saveState();
   render();
-  currentListButton().focus({ preventScroll: true });
-  scrollToCurrentList();
+  window.scrollTo(0, 0);
+  // Only one of these two is on the screen, and focusing a hidden one does nothing.
+  $('all-lists').focus({ preventScroll: true });
+  focusCurrentList();
+}
+
+// Shows all lists. Only phones have the button for this, see style.css.
+function chooseList() {
+  choosingList = true;
+  render();
+  window.scrollTo(0, 0);
+  focusCurrentList();
+}
+
+function focusCurrentList() {
+  const button = currentListButton();
+  if (button) {
+    button.focus({ preventScroll: true });
+    scrollToCurrentList();
+  }
 }
 
 function currentListButton() {
-  return document.querySelector('#lists [aria-current]');
+  return document.querySelector('#list-buttons [aria-current]');
 }
 
-// The row of lists can be wider than a phone.
+// There can be more lists than fit on the screen.
 function scrollToCurrentList() {
-  currentListButton().scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  currentListButton().scrollIntoView({ block: 'nearest' });
 }
 
 // Opens the form for the list with this id, or for a new list if it is ''.
@@ -617,6 +657,7 @@ function openListForm(id) {
 function openPanel(name, listId) {
   panel = name;
   panelListId = listId;
+  choosingList = false;
   showProblem('');
 }
 
@@ -965,6 +1006,7 @@ async function signOut() {
   }
   hideUndo();
   panel = '';
+  choosingList = false;
   waiting = 0;
   state = emptyState(); // leave no copy of the lists in this browser
   needsSignIn = true;
@@ -990,6 +1032,9 @@ $('clear-done').addEventListener('click', () => deleteItems(doneIds(), 'Deleted'
 $('uncheck-all').addEventListener('click', uncheckAll);
 $('undo').addEventListener('click', undo);
 
+$('all-lists').addEventListener('click', chooseList);
+$('new-list').addEventListener('click', () => openListForm(''));
+$('find-list').addEventListener('click', openFindForm);
 $('edit-list').addEventListener('click', () => openListForm(state.current));
 $('cancel-list').addEventListener('click', closePanel);
 $('delete-list').addEventListener('click', () => deleteList(panelListId));
@@ -1040,6 +1085,7 @@ window.addEventListener('storage', (event) => {
     needsSignIn = !state.user;
     editingId = '';
     panel = '';
+    choosingList = false;
     waiting = 0;
     hideUndo();
   }
