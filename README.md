@@ -1,6 +1,10 @@
 # To-do app
 
-Small to-do lists for phones and computers. Each list can keep its checked items, as for packing, or remove them, as for groceries. A list can be shared with other people who use the app. One Go program serves the web page, handles sign-in and keeps everyone's lists in a SQLite file.
+Small to-do list app. Runs on phones and computers. Features so far:
+* Each list can keep its checked items, as for packing, or remove them, as for groceries.
+* Lists are sharable between users
+
+One Go program serves a javascript web page, handles sign-in and keeps everyone's lists in a SQLite database. Designed to be easily spun up in docker on any Linux box.
 
 | Where | What it is |
 |---|---|
