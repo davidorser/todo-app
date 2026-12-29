@@ -99,6 +99,7 @@ h1 { flex: 1 0 100%; margin: 0; min-width: 0; font-size: 2rem; line-height: 1.1;
   border-radius: 0.625rem;
   text-align: left;
   overflow-wrap: anywhere;
+  scroll-margin: 1.5rem; /* keep off the screen's edge when scrolled to */
 }
 #list-buttons small { display: block; color: var(--muted); }
 @media (hover: hover) { #list-buttons button:hover { background: var(--card); } } /* a mouse, not a finger */
