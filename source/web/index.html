@@ -17,11 +17,14 @@
 <body>
   <main>
     <nav id="lists" aria-label="Lists" hidden></nav>
+    <button type="button" id="waiting" class="quiet" hidden></button>
 
     <header id="list-header">
       <h1 id="title">To-Do</h1>
       <p id="count" role="status"></p>
+      <button type="button" id="share-list" class="quiet" hidden></button>
       <button type="button" id="edit-list" class="quiet" hidden>Edit list</button>
+      <p id="shared-note" hidden></p>
     </header>
 
     <p id="problem" role="alert" hidden></p>
@@ -58,6 +61,39 @@
         <button type="submit" id="save-list" class="primary"></button>
         <button type="button" id="cancel-list" class="quiet">Cancel</button>
         <button type="button" id="delete-list" class="quiet danger">Delete list</button>
+      </div>
+      <p id="delete-note" class="note">To delete this list, stop sharing it first.</p>
+    </form>
+
+    <form id="share-form" hidden>
+      <h2 id="share-title"></h2>
+      <p id="share-code"></p>
+      <ul id="share-people" aria-label="People on this list"></ul>
+      <div id="share-add">
+        <label for="share-name">Share with</label>
+        <div class="row">
+          <input id="share-name" type="text" maxlength="60" placeholder="Name they sign in with" autocomplete="off" autocapitalize="none" spellcheck="false" enterkeyhint="send">
+          <button type="submit" class="primary">Share</button>
+        </div>
+        <p class="note">They then press “Find a list” and search for its name or code. Nobody else can find it. They can add, change and check off items, but only you can rename or delete the list.</p>
+      </div>
+      <div class="buttons">
+        <button type="button" id="close-share" class="quiet">Done</button>
+        <button type="button" id="leave-list" class="quiet danger">Leave this list</button>
+      </div>
+    </form>
+
+    <form id="find-form" hidden>
+      <h2>Find a list</h2>
+      <label for="find-text">Name or code of a list that is shared with you</label>
+      <div class="row">
+        <input id="find-text" type="text" maxlength="60" autocomplete="off" autocapitalize="none" spellcheck="false" enterkeyhint="search">
+        <button type="submit" class="primary">Find</button>
+      </div>
+      <ul id="found-lists" aria-label="Lists found"></ul>
+      <p id="found-none" class="note" role="status" hidden></p>
+      <div class="buttons">
+        <button type="button" id="close-find" class="quiet">Done</button>
       </div>
     </form>
 

@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -431,7 +432,8 @@ func TestNamedLists(t *testing.T) {
 	groceries := list{ID: "groceries", Name: "Groceries", RemoveDone: true, Created: 1 << 50}
 	phone.syncLists(0, []list{groceries}, item{ID: "a", List: "groceries", Text: "Milk"}, item{ID: "b", List: todo, Text: "Call Ann"})
 	got := laptop.syncLists(int(start.Rev), nil)
-	if len(got.Lists) != 1 || got.Lists[0] != groceries {
+	groceries.Owner, groceries.People = "david", []string{} // filled in by the server
+	if len(got.Lists) != 1 || !reflect.DeepEqual(got.Lists[0], groceries) {
 		t.Fatalf("laptop got lists %v", got.Lists)
 	}
 	if len(got.Items) != 2 || got.Items[0].List != "groceries" || got.Items[1].List != todo {
@@ -486,8 +488,9 @@ func TestOtherPeoplesListsAreOutOfReach(t *testing.T) {
 	if len(got.Items) != 1 || got.Items[0].Text != "secret" {
 		t.Fatalf("david's items: %v", got.Items)
 	}
+	private.Owner, private.People = "david", []string{}
 	for _, l := range got.Lists {
-		if l.ID == "private" && l != private {
+		if l.ID == "private" && !reflect.DeepEqual(l, private) {
 			t.Fatalf("david's list: %v", l)
 		}
 	}
@@ -500,6 +503,7 @@ func TestUpgradeFromOneListEach(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	none := json.RawMessage("{}")
 	if _, err := old.Exec(createVersion1 + `
 		INSERT INTO users VALUES (1, 'david', 'x', ''), (2, 'ann', 'x', ''), (3, 'new', 'x', '');
 		INSERT INTO items VALUES (1, 'a', 'Milk', 0, 0, 100, 1), (1, 'b', 'Bread', 1, 0, 200, 7),
@@ -519,11 +523,11 @@ func TestUpgradeFromOneListEach(t *testing.T) {
 			t.Fatal(err)
 		}
 		want := []item{
-			{ID: "a", List: "first-1", Text: "Milk", Created: 100},
-			{ID: "b", List: "first-1", Text: "Bread", Done: true, Created: 200},
-			{ID: "c", List: "first-1", Deleted: true, Created: 300},
+			{ID: "a", List: "first-1", Text: "Milk", Created: 100, Extra: none},
+			{ID: "b", List: "first-1", Text: "Bread", Done: true, Created: 200, Extra: none},
+			{ID: "c", List: "first-1", Deleted: true, Created: 300, Extra: none},
 		}
-		if !slices.Equal(david.items, want) || len(david.lists) != 1 || david.lists[0].Name != "To-Do" {
+		if !reflect.DeepEqual(david.items, want) || len(david.lists) != 1 || david.lists[0].Name != "To-Do" {
 			t.Fatalf("david has %v %v", david.lists, david.items)
 		}
 		ann, _ := s.sync(2, 3, nil, nil)
@@ -536,7 +540,7 @@ func TestUpgradeFromOneListEach(t *testing.T) {
 		s.close()
 	}
 
-	copies, _ := filepath.Glob(filepath.Join(dir, "before-lists-*.sqlite3"))
+	copies, _ := filepath.Glob(filepath.Join(dir, "before-version-3-*.sqlite3"))
 	if len(copies) != 1 {
 		t.Fatalf("copies of the old database: %v", copies)
 	}
@@ -547,5 +551,234 @@ func TestUpgradeFromOneListEach(t *testing.T) {
 	kept.QueryRow("SELECT count(*) FROM items").Scan(&count)
 	if version != 1 || count != 4 {
 		t.Fatalf("the copy is version %d with %d items", version, count)
+	}
+}
+
+// Builds a database the way version 2 of the app left it, then opens it.
+func TestUpgradeFromUnsharedLists(t *testing.T) {
+	dir := t.TempDir()
+	old, err := sql.Open("sqlite", databasePath(dir))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := old.Exec(createVersion1 + upgradeToVersion2 + `
+		INSERT INTO users VALUES (1, 'david', 'x', ''), (2, 'ann', 'x', '');
+		INSERT INTO lists VALUES ('d', 'Groceries', 1, 0, 5, 3), ('gone', '', 0, 1, 6, 4), ('a', 'Ann', 0, 0, 7, 9);
+		INSERT INTO members VALUES (1, 'd'), (1, 'gone'), (2, 'a');
+		INSERT INTO items VALUES ('d', 'i', 'Milk', 0, 0, 100, 8);`); err != nil {
+		t.Fatal(err)
+	}
+	old.Close()
+
+	s, err := openStore(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.close()
+	// Nobody has seen the lists with an owner yet, so they are news to everyone.
+	got, err := s.sync(1, 9, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := list{ID: "d", Name: "Groceries", RemoveDone: true, Created: 5, Owner: "david", People: []string{}}
+	if len(got.lists) != 2 || !reflect.DeepEqual(got.lists[0], want) || !slices.Equal(got.mine, []string{"d"}) {
+		t.Fatalf("david has %+v %v", got.lists, got.mine)
+	}
+	if got, _ = s.sync(1, 0, nil, nil); len(got.items) != 1 || got.items[0].Text != "Milk" {
+		t.Fatalf("david's items: %v", got.items)
+	}
+	if err := s.share(1, "d", 2); err != nil {
+		t.Fatal(err)
+	}
+	if copies, _ := filepath.Glob(filepath.Join(dir, "before-version-3-*.sqlite3")); len(copies) != 1 {
+		t.Fatalf("copies of the old database: %v", copies)
+	}
+}
+
+// want posts a request and checks the error code in the reply, "" for none.
+func (b *browser) want(code, action string, body any) {
+	b.t.Helper()
+	_, reply := b.post(action, body)
+	got, _ := reply["error"].(string)
+	if got != code {
+		b.t.Fatalf("%s %+v: got error %q, want %q", action, body, got, code)
+	}
+}
+
+func (b *browser) find(text string) []foundList {
+	b.t.Helper()
+	status, raw := b.post("find", findRequest{text})
+	if status != 200 {
+		b.t.Fatalf("find: %d %v", status, raw)
+	}
+	var reply findReply
+	content, _ := json.Marshal(raw)
+	if err := json.Unmarshal(content, &reply); err != nil {
+		b.t.Fatal(err)
+	}
+	return reply.Lists
+}
+
+func TestSharingAList(t *testing.T) {
+	web, _, _ := newTestServer(t, "david", "ann", "bob")
+	david, ann, bob := newBrowser(t, web), newBrowser(t, web), newBrowser(t, web)
+	david.signIn("david")
+	ann.signIn("ann")
+	bob.signIn("bob")
+	groceries := list{ID: "g", Name: "Groceries", Created: 5}
+	david.syncLists(0, []list{groceries}, item{ID: "milk", List: "g", Text: "Milk"})
+	annHas := ann.syncLists(0, nil)
+
+	// Before sharing nobody finds it, not even its owner.
+	if len(ann.find("")) != 0 || len(david.find("Groceries")) != 0 {
+		t.Fatal("a list that isn't shared can be found")
+	}
+	for _, try := range []struct {
+		who  *browser
+		name string
+		want string
+	}{
+		{ann, "ann", "own_name"},
+		{ann, "bob", "no_list"}, // it isn't hers to share
+		{david, "nobody", "unknown_person"},
+		{david, "david", "own_name"},
+		{david, " Ann ", ""},
+		{david, "ann", ""}, // twice is harmless
+	} {
+		try.who.want(try.want, "share", shareRequest{"g", try.name})
+	}
+
+	// Ann can find it now, but it isn't on her page until she adds it.
+	got := ann.syncLists(int(annHas.Rev), nil, item{ID: "early", List: "g", Text: "Too early"})
+	if len(got.Lists) != 0 || len(got.Items) != 0 || got.Waiting != 1 || len(got.Mine) != 1 {
+		t.Fatalf("before adding it ann has %+v", got)
+	}
+	found := ann.find("grocer")
+	if len(found) != 1 || found[0].Name != "Groceries" || found[0].Owner != "david" || found[0].Added {
+		t.Fatalf("by name: %+v", found)
+	}
+	code := found[0].Code
+	small := strings.ToLower(strings.ReplaceAll(code, "-", ""))
+	if len(code) != 9 || len(ann.find(code)) != 1 || len(ann.find(small)) != 1 || len(ann.find(code[:6])) != 0 {
+		t.Fatalf("by code %q", code)
+	}
+	// Bob isn't on the list, so knowing its name, code and id doesn't help him.
+	if len(bob.find(code)) != 0 || len(bob.find("Groceries")) != 0 {
+		t.Fatal("bob found it")
+	}
+	bob.want("no_list", "add", addRequest{"g"})
+	bob.want("no_list", "unshare", shareRequest{"g", "ann"})
+
+	// Adding brings the items that are older than Ann's newest revision.
+	ann.want("", "add", addRequest{"g"})
+	got = ann.syncLists(int(got.Rev), nil, item{ID: "eggs", List: "g", Text: "Eggs"})
+	if len(got.Lists) != 1 || got.Lists[0].Owner != "david" || len(got.Items) != 2 || got.Waiting != 0 {
+		t.Fatalf("after adding it ann has %+v", got)
+	}
+	davidHas := david.syncLists(0, nil)
+	if len(davidHas.Items) != 2 {
+		t.Fatalf("david's items: %+v", davidHas.Items)
+	}
+	// An item from an old page, without a list, must not land on a shared list.
+	got = ann.syncLists(0, nil, item{ID: "own", Text: "Own"})
+	for _, i := range got.Items {
+		if i.ID == "own" && i.List == "g" {
+			t.Fatal("ann's own item went to the shared list")
+		}
+	}
+
+	// Only the owner can rename or delete it. Ann gets the true list back.
+	for _, try := range []list{{ID: "g", Name: "Ann's"}, {ID: "g", Deleted: true}} {
+		got = ann.syncLists(int(got.Rev), []list{try})
+		if len(got.Items) != 3 || !slices.Contains(got.Mine, "g") {
+			t.Fatalf("after ann's change: %+v", got)
+		}
+		for _, l := range got.Lists {
+			if l.ID == "g" && (l.Name != "Groceries" || !slices.Equal(l.People, []string{"ann"})) {
+				t.Fatalf("ann changed the list to %+v", l)
+			}
+		}
+	}
+
+	// A person can leave, and the owner can take someone off, but not themselves.
+	david.want("no_list", "unshare", shareRequest{"g", "david"})
+	david.want("", "share", shareRequest{"g", "bob"})
+	ann.want("no_list", "unshare", shareRequest{"g", "bob"})
+	ann.want("", "unshare", shareRequest{"g", "ann"})
+	david.want("", "unshare", shareRequest{"g", "bob"})
+	got = ann.syncLists(int(got.Rev), nil, item{ID: "late", List: "g", Text: "Too late"})
+	if slices.Contains(got.Mine, "g") || len(got.Items) != 0 || len(ann.find(code)) != 0 {
+		t.Fatalf("after leaving ann has %+v", got)
+	}
+	davidHas = david.syncLists(int(davidHas.Rev), nil)
+	if len(davidHas.Lists) != 1 || len(davidHas.Lists[0].People) != 0 || len(davidHas.Items) != 0 {
+		t.Fatalf("david hears %+v", davidHas)
+	}
+
+	// The code stays the same when the list is shared again.
+	david.want("", "share", shareRequest{"g", "ann"})
+	if found = ann.find(""); len(found) != 1 || found[0].Code != code {
+		t.Fatalf("shared again: %+v", found)
+	}
+	groceries.Deleted = true
+	david.syncLists(0, []list{groceries})
+	if got = ann.syncLists(0, nil); len(ann.find("")) != 0 || got.Waiting != 0 {
+		t.Fatal("a deleted list can be found")
+	}
+}
+
+func TestSameNameButDifferentCodes(t *testing.T) {
+	web, s, _ := newTestServer(t, "david", "ann", "bob")
+	ann := newBrowser(t, web)
+	ann.signIn("ann")
+	for _, owner := range []string{"david", "bob"} {
+		b := newBrowser(t, web)
+		b.signIn(owner)
+		b.syncLists(0, []list{{ID: "from-" + owner, Name: "Groceries"}})
+		b.want("", "share", shareRequest{"from-" + owner, "ann"})
+	}
+	found := ann.find("groceries")
+	if len(found) != 2 || found[0].Code == found[1].Code {
+		t.Fatalf("found %+v", found)
+	}
+	for _, l := range found {
+		if one := ann.find(l.Code); len(one) != 1 || one[0].ID != l.ID {
+			t.Fatalf("code %s found %+v", l.Code, one)
+		}
+	}
+	// The database itself refuses a second list with the same code.
+	if _, err := s.db.Exec("UPDATE lists SET code = ? WHERE id = ?", found[0].Code, found[1].ID); err == nil {
+		t.Fatal("two lists have the same code")
+	}
+}
+
+// The server must keep details that it knows nothing about.
+func TestExtraDetailsOnAnItem(t *testing.T) {
+	web, _, _ := newTestServer(t, "david")
+	b := newBrowser(t, web)
+	b.signIn("david")
+	extra := json.RawMessage(`{"list":"abc","note":"Two\nlines"}`)
+	check := func(got syncReply, want string) {
+		t.Helper()
+		if len(got.Items) != 1 || string(got.Items[0].Extra) != want {
+			t.Fatalf("got %+v, want extra %s", got.Items, want)
+		}
+	}
+	check(b.syncLists(0, nil, item{ID: "a", Text: "Chili", Extra: extra}), string(extra))
+	check(b.syncLists(0, nil, item{ID: "a", Text: "Renamed by an old page"}), string(extra))
+	check(b.syncLists(0, nil, item{ID: "a", Deleted: true, Extra: extra}), "{}")
+	for _, bad := range []string{`"text"`, `[1]`, `{"note":"` + strings.Repeat("x", maxExtra) + `"}`} {
+		body := map[string]any{"since": 0, "changes": []item{{ID: "a", Extra: json.RawMessage(bad)}}}
+		if status, _ := b.post("sync", body); status != 400 {
+			t.Errorf("extra %.20s: %d", bad, status)
+		}
+	}
+}
+
+func TestPlainCode(t *testing.T) {
+	for _, typed := range []string{"KO4M-X7IP", "ko4mx7ip", " KO4M X7IP ", "K04M-X71P"} {
+		if got := plainCode(typed); got != "KO4MX7IP" {
+			t.Errorf("%q became %q", typed, got)
+		}
 	}
 }

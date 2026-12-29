@@ -18,6 +18,11 @@ const PROBLEMS = {
   short_password: 'The password needs at least 10 characters.',
   different_passwords: 'The two passwords are different.',
   too_many_tries: 'Too many tries. Wait 15 minutes and try again.',
+  signed_out: 'You are signed out. Sign in again.',
+  unknown_person: 'Nobody with that name has signed in to this app yet. Check the spelling.',
+  own_name: 'That is your own name. The list is already yours.',
+  no_list: 'You can\u2019t do that any more, because this list has changed.',
+  not_saved: 'This list isn\u2019t saved on the server yet. Check your connection and try again.',
   unreachable: 'Can\u2019t reach the server. Check your connection and try again.',
 };
 
@@ -33,8 +38,12 @@ let needsSignIn = false;
 let firstTime = false; // the sign-in form is asking for a new password
 let offline = false;
 let editingId = ''; // the id of the to-do being edited, or ''
-let formOpen = false; // the form for a list's name and rule is showing
-let formListId = ''; // the id of the list in that form, or '' for a new one
+let panel = ''; // the form that covers the to-dos: 'list', 'share', 'find' or ''
+let panelListId = ''; // the id of the list in that form, or '' for a new one
+let foundLists = null; // the lists found by the last search, or null while it runs
+let foundText = ''; // what that search was for
+let waiting = 0; // how many lists others have shared with us that we haven't added
+let listToShow = ''; // the id of a list to show as soon as the server has sent it
 let undoItems = []; // copies of items as they were before the last change
 let undoList = null; // a copy of the list that was just deleted, if one was
 let undoTimer = 0;
@@ -69,15 +78,28 @@ function loadState() {
 // Data saved by the version with only one list has no lists in it. Until the
 // server has said which lists there are, every item gets list '', which is what
 // the page shows. Revision 0 asks the server for everything.
+//
+// Data from before sharing has no owners, and no `extra` on the items.
 function addMissingParts(saved) {
-  if (saved.lists) {
-    return;
+  if (!saved.lists) {
+    saved.lists = [];
+    saved.current = '';
+    saved.rev = 0;
+    for (const item of saved.items) {
+      item.list = '';
+    }
   }
-  saved.lists = [];
-  saved.current = '';
-  saved.rev = 0;
+  for (const list of saved.lists) {
+    if (!list.people) {
+      list.owner = saved.user;
+      list.code = '';
+      list.people = [];
+    }
+  }
   for (const item of saved.items) {
-    item.list = '';
+    if (!item.extra) {
+      item.extra = {};
+    }
   }
 }
 
@@ -101,6 +123,9 @@ function newList(name, removeDone) {
     removeDone: removeDone, // checking an item off removes it
     deleted: false,
     created: Date.now(), // milliseconds since 1970
+    owner: state.user,
+    code: '', // the server makes one when the list is first shared
+    people: [], // the names of the others it is shared with
     dirty: newId(), // '' once the server has this version
   };
 }
@@ -113,6 +138,7 @@ function newItem(text) {
     done: false,
     deleted: false,
     created: Date.now(),
+    extra: {}, // room for later, such as a longer note
     dirty: newId(),
   };
 }
@@ -141,7 +167,16 @@ function findList(id) {
   return state.lists.find((list) => list.id === id && !list.deleted);
 }
 
-// The lists to show, oldest first. The server picks the first list the same way.
+function isMine(list) {
+  return list.owner === state.user;
+}
+
+// Our last own list has to stay, so that there is always one to put things on.
+function isLastOwnList(list) {
+  return isMine(list) && shownLists().filter(isMine).length === 1;
+}
+
+// The lists to show, oldest first.
 function shownLists() {
   const shown = state.lists.filter((list) => !list.deleted);
   shown.sort((a, b) => a.created - b.created || (a.id < b.id ? -1 : 1));
@@ -222,6 +257,7 @@ async function sync() {
   offline = false;
   if (!reply.error) {
     state.user = reply.user;
+    waiting = reply.waiting;
     mergeReply(reply, sentLists, sentItems);
     saveState();
   } else if (reply.error === 'signed_out') {
@@ -255,8 +291,9 @@ function copyDirty(things) {
 
 function mergeReply(reply, sentLists, sentItems) {
   if (reply.rev < state.rev) {
-    // The server's database was replaced by an older copy. Send it everything.
-    state.lists.forEach(markDirty);
+    // The server's database was replaced by an older copy. Send it everything,
+    // but leave other people's lists to their owners.
+    state.lists.filter(isMine).forEach(markDirty);
     state.items.forEach(markDirty);
   }
   // Deleting a list is final, even if we changed it at the same time.
@@ -272,9 +309,15 @@ function mergeReply(reply, sentLists, sentItems) {
   // Forget what is deleted once the server knows about it, and items whose list
   // is gone.
   state.lists = state.lists.filter((list) => list.dirty || !list.deleted);
+  // `mine` names all our lists. Any other list isn't shared with us any more.
+  state.lists = state.lists.filter((list) => list.dirty || reply.mine.includes(list.id));
   state.items = state.items.filter((item) => item.dirty || !item.deleted);
   state.items = state.items.filter((item) => item.list === '' || findList(item.list));
   state.rev = reply.rev;
+  if (findList(listToShow)) {
+    state.current = listToShow;
+    listToShow = '';
+  }
   checkCurrent();
 }
 
@@ -303,15 +346,23 @@ function mergeInto(ours, sent, newer) {
 
 // Redraws everything from `state`. Nothing else decides what the lists show.
 function render() {
-  const signedIn = state.user && !needsSignIn;
-  $('app').hidden = !signedIn || formOpen;
-  $('list-form').hidden = !signedIn || !formOpen;
+  const signedIn = Boolean(state.user && !needsSignIn);
+  if (panel === 'share' && !findList(panelListId)) {
+    panel = ''; // the list was deleted, or isn't shared with us any more
+  }
+  $('app').hidden = !signedIn || panel !== '';
+  $('list-form').hidden = !signedIn || panel !== 'list';
+  $('share-form').hidden = !signedIn || panel !== 'share';
+  $('find-form').hidden = !signedIn || panel !== 'find';
   $('lists').hidden = !signedIn;
+  $('waiting').hidden = !signedIn || waiting === 0 || panel === 'find';
   $('sign-in').hidden = !needsSignIn;
   $('insecure').hidden = window.isSecureContext;
   const list = findList(state.current);
-  $('list-header').hidden = Boolean(signedIn && formOpen); // the form has its own title
-  $('edit-list').hidden = !signedIn || !list;
+  $('list-header').hidden = signedIn && panel !== ''; // the forms have their own titles
+  $('edit-list').hidden = !signedIn || !list || !isMine(list); // only the owner may
+  $('share-list').hidden = !signedIn || !list;
+  $('shared-note').hidden = !signedIn || !list || (isMine(list) && list.people.length === 0);
   $('title').textContent = signedIn && list ? list.name : 'To-Do';
   if (!signedIn) {
     $('count').textContent = '';
@@ -319,6 +370,22 @@ function render() {
   }
 
   renderListButtons();
+  $('waiting').textContent = waiting === 1
+    ? 'A list has been shared with you. Find it'
+    : waiting + ' lists have been shared with you. Find them';
+  if (list) {
+    $('share-list').textContent = isMine(list) ? 'Share' : 'Sharing';
+    $('shared-note').textContent = isMine(list)
+      ? 'Shared with ' + list.people.join(', ')
+      : 'Shared by ' + list.owner;
+  }
+  if (panel === 'share') {
+    renderShareForm(findList(panelListId));
+  }
+  if (panel === 'find') {
+    renderFoundLists();
+  }
+
   const shown = state.items.filter((item) => item.list === state.current && !item.deleted);
   shown.sort((a, b) => b.created - a.created); // newest first
   $('open-list').replaceChildren();
@@ -347,21 +414,84 @@ function render() {
 function renderListButtons() {
   $('lists').replaceChildren();
   for (const list of shownLists()) {
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.textContent = list.name;
+    const button = makeButton(list.name, () => showList(list.id));
     if (list.id === state.current) {
       button.setAttribute('aria-current', 'true');
     }
-    button.addEventListener('click', () => showList(list.id));
     $('lists').append(button);
   }
-  const add = document.createElement('button');
-  add.type = 'button';
-  add.id = 'new-list';
-  add.textContent = '+ New list';
-  add.addEventListener('click', () => openListForm(''));
-  $('lists').append(add);
+  const add = makeButton('+ New list', () => openListForm(''));
+  add.className = 'extra';
+  const find = makeButton('Find a list', openFindForm);
+  find.className = 'extra';
+  $('lists').append(add, find);
+}
+
+function makeButton(text, whenClicked) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.textContent = text;
+  button.addEventListener('click', whenClicked);
+  return button;
+}
+
+// Makes a row with a name, a smaller line below it, and maybe a button.
+function makeNameRow(name, details, button) {
+  const row = document.createElement('li');
+  row.className = 'person';
+  const text = document.createElement('span');
+  const small = document.createElement('small');
+  small.textContent = details;
+  text.append(name, small);
+  row.append(text);
+  if (button) {
+    button.className = 'quiet';
+    row.append(button);
+  }
+  return row;
+}
+
+function renderShareForm(list) {
+  const mine = isMine(list);
+  $('share-title').textContent = (mine ? 'Share ' : 'Sharing of ') + list.name;
+  $('share-code').hidden = list.people.length === 0;
+  const code = document.createElement('strong');
+  code.textContent = list.code;
+  $('share-code').replaceChildren('Code: ', code);
+  $('share-add').hidden = !mine;
+  $('leave-list').hidden = mine;
+
+  $('share-people').replaceChildren();
+  if (!mine) {
+    $('share-people').append(makeNameRow(list.owner, 'Owner', null));
+  }
+  for (const name of list.people) {
+    let button = null;
+    if (mine) {
+      button = makeButton('Remove', () => removePerson(list.id, name));
+      button.setAttribute('aria-label', 'Remove ' + name);
+    }
+    $('share-people').append(makeNameRow(name, '', button));
+  }
+}
+
+function renderFoundLists() {
+  $('found-lists').replaceChildren();
+  $('found-none').hidden = foundLists === null || foundLists.length > 0;
+  $('found-none').textContent = foundText
+    ? 'No list shared with you has that name or code. Its owner has to share it with you first.'
+    : 'Nobody has shared a list with you yet.';
+  if (foundLists === null) {
+    return; // still searching
+  }
+  for (const found of foundLists) {
+    const button = found.added
+      ? makeButton('Open', () => showList(found.id))
+      : makeButton('Add', () => addFoundList(found.id));
+    button.setAttribute('aria-label', button.textContent + ' ' + found.name);
+    const owner = found.owner === state.user ? 'Yours' : 'From ' + found.owner;
+    $('found-lists').append(makeNameRow(found.name, owner + ', code ' + found.code, button));
+  }
 }
 
 function savedText() {
@@ -449,7 +579,9 @@ function focusRow(id, part) {
 
 function showList(id) {
   state.current = id;
-  formOpen = false;
+  checkCurrent(); // in case it has gone meanwhile
+  panel = '';
+  showProblem('');
   saveState();
   render();
   currentListButton().focus({ preventScroll: true });
@@ -468,21 +600,29 @@ function scrollToCurrentList() {
 // Opens the form for the list with this id, or for a new list if it is ''.
 function openListForm(id) {
   const list = findList(id);
-  formOpen = true;
-  formListId = id;
+  openPanel('list', id);
   $('list-form-title').textContent = list ? 'Edit list' : 'New list';
   $('list-name').value = list ? list.name : '';
   $('rule-remove').checked = Boolean(list && list.removeDone);
   $('rule-keep').checked = !$('rule-remove').checked;
   $('save-list').textContent = list ? 'Save' : 'Create list';
-  // There is always at least one list, so the last one can't be deleted.
-  $('delete-list').hidden = !list || shownLists().length === 1;
+  const shared = Boolean(list && list.people.length > 0);
+  $('delete-list').hidden = !list || shared || isLastOwnList(list);
+  $('delete-note').hidden = !shared;
   render();
   $('list-name').focus();
 }
 
-function closeListForm() {
-  formOpen = false;
+// Which form shows is decided in render, from `panel`.
+function openPanel(name, listId) {
+  panel = name;
+  panelListId = listId;
+  showProblem('');
+}
+
+function closePanel() {
+  panel = '';
+  showProblem('');
   render();
 }
 
@@ -494,18 +634,18 @@ function saveListForm() {
     return;
   }
   const removeDone = $('rule-remove').checked;
-  const list = findList(formListId);
+  const list = findList(panelListId);
   if (list) {
     list.name = name;
     list.removeDone = removeDone;
     markDirty(list);
-  } else if (!formListId) {
+  } else if (!panelListId) {
     const added = newList(name, removeDone);
     state.lists.push(added);
     state.current = added.id;
   }
   // Otherwise another device deleted the list while the form was open.
-  formOpen = false;
+  panel = '';
   dataChanged();
   scrollToCurrentList();
   $('new-item').focus();
@@ -513,8 +653,8 @@ function saveListForm() {
 
 function deleteList(id) {
   const list = findList(id);
-  if (!list || shownLists().length === 1) {
-    closeListForm(); // it changed on another device while the form was open
+  if (!list || list.people.length > 0 || isLastOwnList(list)) {
+    closePanel(); // it changed on another device while the form was open
     return;
   }
   const listCopy = copyOf(list);
@@ -523,9 +663,86 @@ function deleteList(id) {
   markDirty(list);
   state.items = state.items.filter((item) => item.list !== id); // the server does the same
   checkCurrent();
-  formOpen = false;
+  panel = '';
   dataChanged();
   offerUndo('Deleted ' + list.name, itemCopies, listCopy);
+}
+
+// ---- Sharing lists ----
+
+// Sharing is decided on the server, so unlike the rest of the app it needs a
+// connection. Each of these asks the server, then syncs to get the result.
+async function askAndSync(action, body) {
+  const reply = await ask(action, body);
+  showProblem(reply.error);
+  sync();
+  return !reply.error;
+}
+
+function openShareForm() {
+  openPanel('share', state.current);
+  $('share-name').value = '';
+  render();
+}
+
+async function sharePerson() {
+  const id = panelListId;
+  const name = $('share-name').value.trim();
+  if (!name) {
+    $('share-name').focus();
+    return;
+  }
+  if (findList(id).dirty) {
+    await sync(); // a new list has to reach the server first
+  }
+  const list = findList(id);
+  if (!list || list.dirty) {
+    showProblem('not_saved');
+    return;
+  }
+  if (await askAndSync('share', { list: id, name: name })) {
+    $('share-name').value = '';
+  }
+}
+
+function removePerson(listId, name) {
+  askAndSync('unshare', { list: listId, name: name });
+}
+
+// The list goes away when the sync finds that it isn't ours any more.
+async function leaveList() {
+  if (await askAndSync('unshare', { list: panelListId, name: state.user })) {
+    closePanel();
+  }
+}
+
+// Starts with an empty search, which finds everything that is shared with us.
+function openFindForm() {
+  openPanel('find', '');
+  $('find-text').value = '';
+  searchLists();
+  $('find-text').focus();
+}
+
+async function searchLists() {
+  foundText = $('find-text').value.trim();
+  foundLists = null;
+  showProblem('');
+  render();
+  const reply = await ask('find', { text: foundText });
+  if (reply.error) {
+    showProblem(reply.error);
+    return;
+  }
+  foundLists = reply.lists;
+  render();
+}
+
+async function addFoundList(id) {
+  listToShow = id;
+  if (await askAndSync('add', { list: id })) {
+    closePanel();
+  }
 }
 
 // ---- Changing items ----
@@ -747,7 +964,8 @@ async function signOut() {
     return;
   }
   hideUndo();
-  formOpen = false;
+  panel = '';
+  waiting = 0;
   state = emptyState(); // leave no copy of the lists in this browser
   needsSignIn = true;
   saveState();
@@ -773,11 +991,26 @@ $('uncheck-all').addEventListener('click', uncheckAll);
 $('undo').addEventListener('click', undo);
 
 $('edit-list').addEventListener('click', () => openListForm(state.current));
-$('cancel-list').addEventListener('click', closeListForm);
-$('delete-list').addEventListener('click', () => deleteList(formListId));
+$('cancel-list').addEventListener('click', closePanel);
+$('delete-list').addEventListener('click', () => deleteList(panelListId));
 $('list-form').addEventListener('submit', (event) => {
   event.preventDefault();
   saveListForm();
+});
+
+$('share-list').addEventListener('click', openShareForm);
+$('close-share').addEventListener('click', closePanel);
+$('leave-list').addEventListener('click', leaveList);
+$('share-form').addEventListener('submit', (event) => {
+  event.preventDefault();
+  sharePerson();
+});
+
+$('waiting').addEventListener('click', openFindForm);
+$('close-find').addEventListener('click', closePanel);
+$('find-form').addEventListener('submit', (event) => {
+  event.preventDefault();
+  searchLists();
 });
 
 $('sign-in').addEventListener('submit', (event) => {
@@ -806,7 +1039,8 @@ window.addEventListener('storage', (event) => {
   if (state.user !== oldUser) {
     needsSignIn = !state.user;
     editingId = '';
-    formOpen = false;
+    panel = '';
+    waiting = 0;
     hideUndo();
   }
   if (!editingId) {

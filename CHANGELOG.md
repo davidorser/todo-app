@@ -2,7 +2,30 @@
 
 What changed in each version of the to-do app, newest first. Every change to the app adds its own entry here.
 
-The number in brackets is the git commit where that version ends. [DOCKER.md](DOCKER.md#update-it) explains how to update, and how to go back to an older version.
+The number in brackets is the git commit where that version ends. The newest version has only a link to its pull request, which shows the commit once it is merged. [DOCKER.md](DOCKER.md#update-it) explains how to update, and how to go back to an older version.
+
+## Version 3: sharing lists
+
+28 December 2026 ([PR 2](https://github.com/davidorser/todo-app/pull/2))
+
+**Added**
+
+- **Share**, on each list. The owner types the name another person signs in with. Each list has its own separate set of people, and the owner can remove anyone at any time.
+- **Find a list**, which searches the lists shared with you by name or by code. Several lists can have the same name, but every shared list has a code of its own, such as `KQ4M-X7RP`. Someone who isn't on a list can't find it, even with the code.
+- A line at the top when someone has shared a list with you that you haven't added yet.
+- **Leave this list**, for the people a list is shared with.
+- Room on each item for details to come, such as a longer note or a link to another list. Adding one won't need a new database layout. Nothing on the page uses this yet.
+
+**Changed**
+
+- Only a list's owner can rename it, delete it or change its rule for checked items. Everyone on it can add, edit, check off and delete items.
+- A shared list can't be deleted until its owner stops sharing it.
+
+**Before you update**
+
+- The database has a new layout. The first start saves a copy of the old one in the `data` folder as `before-version-3-`, the date and time, then `.sqlite3`. Lists and items stay as they are, and each list belongs to the person who has it now.
+- This also works straight from version 1.
+- Older versions can't open the new layout. Going back means restoring that copy.
 
 ## Version 2: named lists
 

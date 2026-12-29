@@ -63,6 +63,7 @@ The structs worth knowing:
 | `store` | `store.go` | The open database |
 | `list` | `store.go` | One named list, and its rule for checked items |
 | `item` | `store.go` | One to-do. Its `List` field says which list it is on |
+| `foundList` | `store.go` | One search result, for "Find a list" |
 | `news` | `store.go` | What `sync` returns: the lists and items a browser hasn't seen |
 | `user` | `store.go` | One account in the database |
 | `person` | `people.go` | One line of `users.txt` |
@@ -128,6 +129,8 @@ return { user: '', rev: 0, items: [] };
 
 This app uses objects only as plain structs, and defines no classes. There are three shapes to know. `state` is everything the page remembers, described at its declaration. A list is what `newList` returns and an item is what `newItem` returns, with the same fields as Go's `list` and `item` plus `dirty`.
 
+An object can hold another object. Every item has `extra: {}`, an empty bag for later. See "Room to grow" below.
+
 A variable holds a reference to an object, like a pointer. After `const item = findItem(id)`, changing `item.done` changes the item in the list. That is why `copyOf` exists: `const b = a` would give two names for one object, but `{ ...a }` makes a new object with the same fields. C++ is the other way around, because `Item b = a;` already copies a struct.
 
 ### `===`
@@ -186,21 +189,61 @@ The database has three tables for this, all in `store.go`:
 
 - **`lists`** has one row for each list, with its name and its rule for checked items.
 - **`items`** has one row for each to-do. `list_id` says which list it is on, like a pointer stored as a value.
-- **`members`** has one row for each pair of a person and a list they can see.
-
-Today every list has exactly one member. The separate table is there so that a list can be shared later by adding a row.
+- **`members`** has one row for each pair of a person and a list. So each list has its own set of people, and sharing a list means adding a row.
 
 A `JOIN` puts two tables side by side. This one, from `firstList`, matches each list with its rows in `members`, then keeps those of one person:
 
 ```sql
-SELECT id FROM lists JOIN members ON list_id = id WHERE user_id = ? AND NOT deleted
+SELECT id FROM lists JOIN members ON list_id = id WHERE user_id = ? AND role = 'owner' AND NOT deleted
 ```
 
 The `?` is filled in by the database library. Never paste text into SQL yourself, because text from a visitor could then change the command.
 
-**Changing the layout.** The database remembers its version number. `migrate` runs `upgradeToVersion2` on a version 1 database, after saving a copy next to it. It is all one transaction (`tx`), which means either every step happens or none does.
+**Changing the layout.** The database remembers its version number. `upgrades` is a slice with one step for each version, and `migrate` runs the ones this database hasn't had, after saving a copy next to it. `upgrades[version:]` means "from number `version` to the end". It is all one transaction (`tx`), which means either every step happens or none does.
 
 **Checking something off** is decided in `toggleItem` in `app.js`. If the list has `removeDone`, the item is deleted. Otherwise it is marked `done` and moves below. The server only stores the rule.
+
+## How sharing works
+
+Each row in `members` has a `role`:
+
+| Role | Who | What they can do |
+|---|---|---|
+| `owner` | Made the list | Everything, including sharing, renaming and deleting |
+| `invited` | It was shared with them | Find it. It isn't on their page yet |
+| `member` | They found it and pressed Add | Add, change, check off and delete items, or leave |
+
+Follow it in `store.go`. `share` adds an `invited` row, `find` searches, `add` turns `invited` into `member`, and `unshare` deletes the row. Each one starts with `roleOn`, which asks what this person may do.
+
+**Names and codes.** A list has three things that identify it:
+
+- **`name`** is for people. Two lists may have the same one.
+- **`code`** is also for people, but always unique. `newCode` picks letters and digits at random and checks that no list has them. The `UNIQUE INDEX` in the database is a second guard: SQLite itself refuses to store the same code twice. A list gets its code when it is first shared.
+- **`id`** is for the program. You never see it on the page.
+
+A code is not a password. `find` starts from the searcher's own rows in `members`, so it can't return a list that isn't shared with them, whatever they type.
+
+**Taking someone off a list.** Their browser has a copy of the list, and nothing new arrives for a list you're no longer on. So every reply to `sync` also has `mine`, the ids of all your lists. In `app.js`, `mergeReply` forgets any list that isn't named there, and its items with it.
+
+**Two people changing the same item.** The last change to reach the server wins, for the whole item. Changes to different items never clash.
+
+## Room to grow
+
+An item has a few fields that every to-do needs, such as `text` and `done`. Anything else goes into `extra`, which is a JSON object. In C you would add a field to the struct and rebuild everything that uses it. Here a new detail is just a new name in the bag:
+
+```js
+item.extra.note = 'Use the smoked paprika.\nServes six.';
+item.extra.list = 'lq3x-8fk2';   // this item stands for another list
+```
+
+Neither exists yet, but they show how two plans fit in:
+
+- **Longer notes:** `extra.note` needs only a bigger box on the page. The server already accepts up to 10,000 bytes of extras for each item (`maxExtra`).
+- **Lists inside lists:** an item with `extra.list` holds the id of another list, the way a tree node in C holds a pointer to another node. The page would draw that list below the item. The server also needs new rules then, such as whether sharing the outer list shares the inner one, and a check against two lists that contain each other.
+
+In Go, `Extra` has the type `json.RawMessage`. It tells the JSON library to hand over that part as plain text without looking inside. So the server saves and returns details it knows nothing about, and an older page that is still open doesn't lose them either.
+
+The price is that the compiler and the database can't check what is in there. When something has to be searched or sorted on the server, such as a due date, give it a column of its own with a new upgrade step.
 
 ## Three ideas used in both
 
