@@ -4,9 +4,23 @@ What changed in each version of the to-do app, newest first. Every change to the
 
 The number in brackets is the git commit where that version ends. The newest version has only a link to its pull request, which shows the commit once it is merged. [DOCKER.md](DOCKER.md#update-it) explains how to update, and how to go back to an older version.
 
+## Version 11: import from Google Keep
+
+30 December 2026 ([PR 13](https://github.com/davidorser/todo-app/pull/13))
+
+**Added**
+
+- **Import** reads the zip file that Google Takeout makes of your Google Keep notes. Each checklist becomes a list, with its checked items checked off. All other notes go together in a list called **Google Keep notes**. [README.md](README.md#import-a-list) explains how to get the file.
+- Before you create the lists, the page shows which ones you will get. It also counts the pictures and the notes from the trash, which are left out.
+- You can also unpack the zip file and choose some of its `.json` files.
+
+**Before you update**
+
+- Nothing to prepare. The database layout is the same as in version 5. Reload pages that are still open.
+
 ## Version 9: notes
 
-30 December 2026 ([PR 12](https://github.com/davidorser/todo-app/pull/12))
+30 December 2026 (`ffc3098`, [PR 12](https://github.com/davidorser/todo-app/pull/12))
 
 **Added**
 
@@ -26,7 +40,7 @@ The number in brackets is the git commit where that version ends. The newest ver
 
 ## Version 8: import a list from text
 
-30 December 2026 ([PR 10](https://github.com/davidorser/todo-app/pull/10))
+30 December 2026 (`db967e1`, [PR 10](https://github.com/davidorser/todo-app/pull/10))
 
 **Added**
 

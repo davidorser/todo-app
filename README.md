@@ -4,7 +4,7 @@ Small to-do list app. Runs on phones and computers. Features so far:
 * Lists can hold other lists and to-dos, as deep as you like.
 * Each list can keep its checked items, as for packing, or remove them, as for groceries.
 * Any item can have a note, for longer text such as cooking steps.
-* Import a list from pasted text or a text file.
+* Import a list from pasted text or a text file, or your lists and notes from Google Keep.
 * Lists are sharable between users, and everyone on a list can share it further.
 * Changes show up on everyone's screen in less than a second.
 * Every change is recorded, for a history that the page will show in a later version.
@@ -48,6 +48,14 @@ Tent
 | `- `, `* `, `+ ` or `• ` before an item | Left out |
 
 **From Microsoft To Do:** choose **Email list** in the "..." menu of a list, copy all the text of the email, and paste it into **Import**. Steps go inside their task, and notes stay with it. Due dates and the star for important tasks stay in the text. If you choose **No Checkbox**, only the completed tasks have one.
+
+**From Google Keep:** make an export at [takeout.google.com](https://takeout.google.com) with only Keep selected, as a zip file. Google tells you when you can download it. Choose that file in **Import**, without unpacking it. Before you create anything, the page shows which lists you will get:
+
+* Each checklist becomes a list, with its checked items checked off. If it has no name, it gets the date you made it.
+* All other notes go together in one list, **Google Keep notes**. A note without a title gets its first line as the title.
+* Pictures, labels, colors and the people you share with stay behind, and so does everything in the trash. Google's file doesn't say which items were inside others, so they all come in at the same level.
+
+To bring over only some notes, unpack the zip file and choose their `.json` files. One import can have up to 1,000 items.
 
 This is a small part of Markdown, so lists from many other apps work as they are. The list is an ordinary one afterwards, and you can move it into another list in its settings.
 

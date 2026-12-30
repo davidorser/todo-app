@@ -98,12 +98,13 @@
 
       <form id="import-form" hidden>
         <h2>Import a list</h2>
-        <label for="import-text">Type or paste the list, one item on each line</label>
-        <textarea id="import-text" rows="10" autocapitalize="sentences" required></textarea>
-        <label for="import-file">Or take it from a text file</label>
-        <input id="import-file" type="file" accept=".txt,.md,text/plain,text/markdown">
+        <label for="import-text" class="typed">Type or paste the list, one item on each line</label>
+        <textarea id="import-text" class="typed" rows="10" autocapitalize="sentences" required></textarea>
+        <label for="import-file">Text file, or zip file from Google Keep</label>
+        <input id="import-file" type="file" multiple accept=".txt,.md,.zip,.json,text/plain,text/markdown,application/zip,application/json">
         <p id="import-note" class="note" role="status"></p>
-        <details>
+        <ul id="import-lists" aria-label="Lists that this makes" hidden></ul>
+        <details class="typed">
           <summary>How to put items inside others, and more</summary>
           <pre># Camping trip
 ## Food
@@ -120,10 +121,11 @@ Tent
             <li>[x] is already checked off, and [ ] always gets a checkbox.</li>
             <li>A dash or star before an item is left out.</li>
             <li>From Microsoft To Do, choose “Email list” in the menu of a list, then copy all the text to here. Steps go inside their task, and notes stay with it.</li>
+            <li>For Google Keep, get your notes from takeout.google.com, then choose the zip file here. Each checklist becomes a list, and the other notes go together in one list.</li>
           </ul>
         </details>
-        <label for="import-name">Name</label>
-        <input id="import-name" type="text" maxlength="500" autocomplete="off" required>
+        <label for="import-name" class="typed">Name</label>
+        <input id="import-name" class="typed" type="text" maxlength="500" autocomplete="off" required>
         <label for="import-items">When checked off:</label>
         <select id="import-items">
           <option value="done">Keep (packing, recipes, etc.)</option>
@@ -131,7 +133,7 @@ Tent
           <option value="none">No Checkbox (Names, steps, lists, etc.)</option>
         </select>
         <div class="buttons">
-          <button type="submit" class="primary">Create list</button>
+          <button type="submit" class="primary" id="save-import">Create list</button>
           <button type="button" id="cancel-import" class="quiet">Cancel</button>
         </div>
       </form>
