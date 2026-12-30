@@ -4,6 +4,35 @@ What changed in each version of the to-do app, newest first. Every change to the
 
 The number in brackets is the git commit where that version ends. The newest version has only a link to its pull request, which shows the commit once it is merged. [DOCKER.md](DOCKER.md#update-it) explains how to update, and how to go back to an older version.
 
+## Version 5: one structure for everything
+
+29 December 2026 (PR_LINK)
+
+This version changes how everything is stored, to make room for lists inside lists, notes, subtitles and due dates. The page looks almost the same for now.
+
+**Added**
+
+- Everyone on a list can share it with more people. The page shows who added whom. The owner can remove anyone, and others can remove the people they added.
+- The server records every change: who made it, when, and what was there before. The page can't show this history yet, but it starts with this version.
+
+**Changed**
+
+- Lists and to-dos are now the same thing, an item, and an item can hold other items. The page still shows two levels.
+- If two people change different things about the same item, both changes are kept. Before, renaming an item could undo someone else's check mark.
+- New lists go to the top, as new items already did.
+- Undo after deleting a list brings back the same list, not a copy of it.
+- Deleted items stay in the history on the server. Before, their text was erased.
+
+**Fixed**
+
+- Pressing Enter after editing an item closes the edit box. Before, it opened again at once.
+
+**Before you update**
+
+- The database has a new layout. The first start saves a copy of the old one in the `data` folder as `before-version-5-`, the date and time, then `.sqlite3`. This works straight from any earlier version.
+- A page that is still open from before the update says "Offline" until it is reloaded. Changes made on it are kept and sent after that.
+- Older versions can't open the new layout. Going back means restoring that copy, and loses what was changed since.
+
 ## Version 4: a better way to switch lists
 
 28 December 2026 ([PR 3](https://github.com/davidorser/todo-app/pull/3))

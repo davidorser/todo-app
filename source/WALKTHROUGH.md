@@ -17,7 +17,10 @@ If you think in FRC terms, the page is like the driver station and the server is
 |---|---|
 | `main.go` | Starts and stops the server, and handles the command line |
 | `server.go` | One function for each kind of request |
-| `store.go` | Everything that touches the database |
+| `store.go` | Opens the database, and keeps accounts and sign-ins |
+| `items.go` | Saves and reads items, and holds the rules for who may change what |
+| `sharing.go` | Shares lists, and finds them |
+| `upgrades.go` | The layout of the database, and the steps from each version to the next |
 | `people.go` | Reads `users.txt` |
 | `password.go` | Scrambles and checks passwords |
 | `web/index.html`, `web/style.css` | The page's parts, and how they look |
@@ -28,12 +31,12 @@ If you think in FRC terms, the page is like the driver station and the server is
 
 You type "Milk" and press Add. This is what runs:
 
-1. **`app.js`, near the end:** the `submit` listener on `add-form` runs. It makes an object with `newItem(text)`, adds it to `state.items` and calls `dataChanged()`.
+1. **`app.js`, near the end:** the `submit` listener on `add-form` runs. It makes an object with `newItem(...)`, adds it to `state.items` and calls `dataChanged()`.
 2. **`dataChanged()`** saves a copy in the browser, redraws the page, and asks for a sync 0.3 seconds later.
-3. **`sync()`** collects every list and item marked `dirty` and sends them with `ask('sync', ...)`.
+3. **`sync()`** collects the fields that changed, from the `unsent` bag of each item, and sends them with `ask('sync', ...)`.
 4. **`server.go`, `sync`:** Go's web library calls this function because `newHandler` connected it to `/api/sync`. It checks who you are and that the changes are valid.
-5. **`store.go`, `sync`:** saves the changes in SQLite and finds everything the browser hasn't seen yet.
-6. **Back in `app.js`,** `mergeReply()` clears the `dirty` marks and adds what came from your other devices. Then `render()` redraws.
+5. **`items.go`, `sync`:** `saveItem` checks each change, writes it in the history and saves the item. Then `newerItems` finds everything the browser hasn't seen yet.
+6. **Back in `app.js`,** `mergeReply()` empties the `unsent` bags and adds what came from your other devices. Then `render()` redraws.
 
 Other devices ask for changes every 30 seconds while the page is showing, and also when you return to it.
 
@@ -61,10 +64,11 @@ The structs worth knowing:
 |---|---|---|
 | `server` | `server.go` | What the request functions share: the database, the list of people, the count of wrong passwords |
 | `store` | `store.go` | The open database |
-| `list` | `store.go` | One named list, and its rule for checked items |
-| `item` | `store.go` | One to-do. Its `List` field says which list it is on |
-| `foundList` | `store.go` | One search result, for "Find a list" |
-| `news` | `store.go` | What `sync` returns: the lists and items a browser hasn't seen |
+| `item` | `items.go` | A to-do, a list, or anything else on a line. Its `Parent` field says which item it is inside |
+| `news` | `items.go` | What `sync` returns: the items a browser hasn't seen |
+| `step` | `items.go` | One item on the way up from an item to the top |
+| `sharedWith` | `sharing.go` | One person an item is shared with |
+| `foundList` | `sharing.go` | One search result, for "Find a list" |
 | `user` | `store.go` | One account in the database |
 | `person` | `people.go` | One line of `users.txt` |
 | `people` | `people.go` | All of `users.txt` |
@@ -76,10 +80,10 @@ The structs worth knowing:
 
 ### Capital letters
 
-A name that starts with a capital letter can be used by other packages. A lower-case name is private to this program. That is why `item` has fields such as `Text`: the JSON library is another package and has to see them. The text in backquotes gives the name to use in JSON:
+A name that starts with a capital letter can be used by other packages. A lower-case name is private to this program. That is why `item` has fields such as `Title`: the JSON library is another package and has to see them. The text in backquotes gives the name to use in JSON:
 
 ```go
-Text string `json:"text"`
+Title string `json:"title"`
 ```
 
 ### Declaring variables
@@ -107,6 +111,14 @@ You will see `if err != nil` everywhere. `nil` is Go's `NULL`, and here it means
 
 `for _, change := range changes` visits each element. The value ignored by the underscore is the index.
 
+A slice is really a small struct: a pointer to the data and a length. Copying a struct with `after := before` copies that pointer and not the data, just as it would for a `char *` in C. `withChange` in `items.go` has to look out for this.
+
+### `nil` for "not sent"
+
+An `int` or a `string` in Go always has a value, so `""` can mean "set it to empty" or "nobody mentioned it". Where the difference matters, the code uses a pointer. In `saveItem`, `Parent *string` is `nil` if the browser didn't send that field.
+
+`withChange` uses another way. It copies the item, then lets the JSON library write over the copy. The library only touches the fields that are in the JSON, so all others keep their old value.
+
 ### Many requests at once
 
 Go's web library runs each request in its own goroutine, which is like a very cheap thread. Two requests can therefore run the same function at the same moment. That is why `failures` and `people` have a `sync.Mutex`: only one goroutine can hold the lock, so the others wait their turn. SQLite looks after its own data.
@@ -127,17 +139,28 @@ You don't declare a struct first. You write one:
 return { user: '', rev: 0, items: [] };
 ```
 
-This app uses objects only as plain structs, and defines no classes. There are three shapes to know. `state` is everything the page remembers, described at its declaration. A list is what `newList` returns and an item is what `newItem` returns, with the same fields as Go's `list` and `item` plus `dirty`.
+This app uses objects only as plain structs, and defines no classes. There are two shapes to know. `state` is everything the page remembers, described at its declaration. An item is what `blankItem` returns, with the same fields as Go's `item` plus `unsent`. A list is an item too.
 
-An object can hold another object. Every item has `extra: {}`, an empty bag for later. See "Room to grow" below.
+An object can hold another object. Every item has `unsent: {}`, a bag for the fields that the server doesn't have yet.
 
-A variable holds a reference to an object, like a pointer. After `const item = findItem(id)`, changing `item.done` changes the item in the list. That is why `copyOf` exists: `const b = a` would give two names for one object, but `{ ...a }` makes a new object with the same fields. C++ is the other way around, because `Item b = a;` already copies a struct.
+Because the names are only looked up while the program runs, code can handle fields without knowing which ones. This is all it takes to change an item:
+
+```js
+function change(item, fields) {
+  Object.assign(item, fields);
+  Object.assign(item.unsent, fields);
+}
+```
+
+`Object.assign` copies every field of the second object into the first. So `change(item, { title: 'Oat milk' })` sets the title, and also puts it in the bag to send. `for (const name in fields)` visits the names, and `item[name]` is the field with that name. C++ has nothing like it, because field names are gone after compiling. Go's nearest thing is a `map`, which is what `fieldsOf` in `items.go` makes.
+
+A variable holds a reference to an object, like a pointer. After `const item = findItem(id)`, changing `item.title` changes the item in `state.items`. That is why `copyOf` exists: `const b = a` would give two names for one object, but `{ ...a }` makes a new object with the same fields. C++ is the other way around, because `Item b = a;` already copies a struct.
 
 ### `===`
 
 Always use `===` and `!==`. The two-character `==` converts types first, so `0 == ''` is true.
 
-An empty string, `0`, `null` and `undefined` all count as false. The code relies on this: `if (item.dirty)` means "if the mark isn't empty".
+An empty string, `0`, `null` and `undefined` all count as false. The code relies on this: `if (item.doneAt)` means "if it has a time", because an item that isn't done has `0` there.
 
 ### Functions are values
 
@@ -151,19 +174,17 @@ Read it as "find the item for which `item.id === id`". Unlike a C function point
 
 ### `filter`, `map` and `find` instead of loops
 
-These are built into every array and take a function, a bit like the ones in C++'s `<algorithm>`. `doneIds` uses two in a row:
+These are built into every array and take a function, a bit like the ones in C++'s `<algorithm>`. `shownLists` and `itemsIn` use `filter`, and `itemsById` uses `map`. This finds the checked items on the list that is showing:
 
 ```js
-return state.items
-  .filter((item) => item.list === state.current && item.done && !item.deleted)
-  .map((item) => item.id);
+return itemsIn(state.current).filter((item) => item.doneAt);
 ```
 
 `filter` returns a new array with only the elements for which the function is true. `map` returns a new array with the function's result for each element. Neither changes the original.
 
-### One function for two kinds of object
+### `Map`, for finding things fast
 
-`mergeInto` works on lists and on items. In C++ that would need a template or a shared base class. JavaScript only looks up a field by name when the line runs, so any object with an `id` and a `dirty` will do.
+`findItem` looks at every item until it finds the right one. That is fine once, but not inside a loop over thousands. `itemsById` builds a `Map`, which is like `std::unordered_map`: `byId.get(id)` goes straight to the item. The values are references, so nothing is copied.
 
 ### Events, not a loop
 
@@ -210,72 +231,120 @@ document.querySelector('main').classList.toggle('choosing', signedIn && choosing
 
 When two CSS rules disagree and are equally specific, the later one in the file wins. That is why the rule that hides `all-lists` on wide screens comes after the one that shows it.
 
-## How the lists are stored
+## Everything is an item
 
-The database has three tables for this, all in `store.go`:
+There is only one kind of thing in this app. A to-do is an item. A list is an item with other items inside it. At the very top, each person has one item called Home, which holds their lists. You never see it on the page yet.
 
-- **`lists`** has one row for each list, with its name and its rule for checked items.
-- **`items`** has one row for each to-do. `list_id` says which list it is on, like a pointer stored as a value.
-- **`members`** has one row for each pair of a person and a list. So each list has its own set of people, and sharing a list means adding a row.
+So the data is a tree. In C you might give each node pointers to its children. Here each item has only the id of the one it is inside, in `parent`, and `itemsIn` finds the children by looking for that id:
 
-A `JOIN` puts two tables side by side. This one, from `firstList`, matches each list with its rows in `members`, then keeps those of one person:
+```
+Home
+├── Groceries
+│   ├── Milk
+│   └── Eggs
+└── Packing
+    └── Socks
+```
+
+The server accepts items inside items inside items, up to 50 deep. The page still shows only two levels, lists and what is on them.
+
+**Checking something off** is decided by `whenDone`, which every item has:
+
+| `whenDone` | What checking it off does |
+|---|---|
+| `delete` | Removes it, as for groceries |
+| `done` | Keeps it, under Done |
+| `none` | It has no checkbox. Lists use this |
+
+A list also has `newItems`, the `whenDone` that new items on it start with. `toggleItem` in `app.js` does the rest.
+
+Some fields are there for later and nothing on the page uses them yet: `subtitle`, `showSubtitles`, `note`, `due` and `extra`.
+
+## How the items are stored
+
+The database has three tables for this. `upgradeToVersion5` in `upgrades.go` makes them:
+
+- **`items`** has one row for each item, as it is now.
+- **`shares`** has one row for each pair of a person and an item that is shared with them.
+- **`changes`** is the history. It has one row for each change, and rows are only ever added.
+
+A `JOIN` puts two tables side by side. This one, from `readItem`, matches each item with the row in `users` for its owner, to get the owner's name:
 
 ```sql
-SELECT id FROM lists JOIN members ON list_id = id WHERE user_id = ? AND role = 'owner' AND NOT deleted
+SELECT title, users.name FROM items JOIN users ON users.id = owner WHERE items.id = ?
 ```
 
 The `?` is filled in by the database library. Never paste text into SQL yourself, because text from a visitor could then change the command.
 
+**Walking down the tree.** SQL has no loops, but `WITH RECURSIVE` comes close. It starts with some rows, then repeats a second query on whatever it found last, until nothing new turns up. This finds everything inside one item, however deep:
+
+```sql
+WITH RECURSIVE inside(id) AS (
+	SELECT id FROM items WHERE parent = ?
+	UNION
+	SELECT items.id FROM items JOIN inside ON items.parent = inside.id)
+```
+
+`newerItems` does this from everything shared with a person. Going up is simpler, because each item has only one parent. `pathUp` is an ordinary loop, like following `node->parent` until it is `NULL`.
+
 **Changing the layout.** The database remembers its version number. `upgrades` is a slice with one step for each version, and `migrate` runs the ones this database hasn't had, after saving a copy next to it. `upgrades[version:]` means "from number `version` to the end". It is all one transaction (`tx`), which means either every step happens or none does.
 
-**Checking something off** is decided in `toggleItem` in `app.js`. If the list has `removeDone`, the item is deleted. Otherwise it is marked `done` and moves below. The server only stores the rule.
+## The history
+
+Every change gets the next number, and `recordAndWrite` in `items.go` writes one row for it: who made it, when, and the fields that changed, before and after. Renaming Milk gives a row like this:
+
+| number | item_id | user_id | before | after |
+|---|---|---|---|---|
+| 42 | `lq3x-8fk2` | 1 | `{"title":"Milk"}` | `{"title":"Oat milk"}` |
+
+It is like `git log`, with one small commit for each change. The page can't show it yet. It is recorded already because changes that weren't written down can't be found later.
+
+This also means that deleting something on the page doesn't erase its text from the server.
+
+Items have their own row with their current state, so nobody has to replay the history. A browser that was away for a month gets each item once, as it is now.
 
 ## How sharing works
 
-Each row in `members` has a `role`:
+A row in `shares` gives a person one item, with everything inside it. It has a `role`:
 
-| Role | Who | What they can do |
+| Role | Who | What it means |
 |---|---|---|
-| `owner` | Made the list | Everything, including sharing, renaming and deleting |
-| `invited` | It was shared with them | Find it. It isn't on their page yet |
-| `member` | They found it and pressed Add | Add, change, check off and delete items, or leave |
+| `owner` | Everyone, on their own Home | They have everything inside it |
+| `invited` | It was shared with them | They can find it. It isn't on their page yet |
+| `member` | They found it and pressed Add | It is on their page |
 
-Follow it in `store.go`. `share` adds an `invited` row, `find` searches, `add` turns `invited` into `member`, and `unshare` deletes the row. Each one starts with `roleOn`, which asks what this person may do.
+Follow it in `sharing.go`. `share` adds an `invited` row, `find` searches, `add` turns `invited` into `member`, and `unshare` deletes the row.
+
+Most of these start with `pathUp`, which returns the way from an item up to its Home. `canSee` then asks whether this person has a role anywhere on that way. If they do, the item is theirs to use.
+
+**Who may do what.** `mayChange` in `items.go` and `unshare` in `sharing.go` hold the rules:
+
+- Everyone on a list can add, change, check off and delete what is on it, and share the list with more people.
+- Only its owner can rename the list, delete it or change its settings.
+- The owner can take anyone off. Others can take off the people they added, and themselves.
 
 **Names and codes.** A list has three things that identify it:
 
-- **`name`** is for people. Two lists may have the same one.
-- **`code`** is also for people, but always unique. `newCode` picks letters and digits at random and checks that no list has them. The `UNIQUE INDEX` in the database is a second guard: SQLite itself refuses to store the same code twice. A list gets its code when it is first shared.
+- **`title`** is for people. Two lists may have the same one.
+- **`code`** is also for people, but always unique. `newCode` picks letters and digits at random and checks that no item has them. The database has a second guard, `UNIQUE`: SQLite itself refuses to store the same code twice. A list gets its code when it is first shared.
 - **`id`** is for the program. You never see it on the page.
 
-A code is not a password. `find` starts from the searcher's own rows in `members`, so it can't return a list that isn't shared with them, whatever they type.
+A code is not a password. `find` starts from the searcher's own rows in `shares`, so it can't return a list that isn't shared with them, whatever they type.
 
-**Taking someone off a list.** Their browser has a copy of the list, and nothing new arrives for a list you're no longer on. So every reply to `sync` also has `mine`, the ids of all your lists. In `app.js`, `mergeReply` forgets any list that isn't named there, and its items with it.
+**Taking someone off a list.** Their browser has a copy, and it won't hear about a list they're no longer on. So the server writes a number in `start_over` for that person. At the next sync, a browser that is older than that number gets everything again, marked `full`, and `mergeReply` forgets whatever isn't in it.
 
-**Two people changing the same item.** The last change to reach the server wins, for the whole item. Changes to different items never clash.
+**Two people changing the same item.** A browser sends only the fields that changed. If one person renames an item while another checks it off, both changes stay. If both change the same field, the last one to reach the server wins, and the other is still in the history.
 
 ## Room to grow
 
-An item has a few fields that every to-do needs, such as `text` and `done`. Anything else goes into `extra`, which is a JSON object. In C you would add a field to the struct and rebuild everything that uses it. Here a new detail is just a new name in the bag:
+To give items a new detail, add a field to `item` in `items.go`, a column with a new step in `upgrades.go`, and a word in `itemColumns`, `scanItem` and `writeItem`. In `app.js`, add it to `blankItem`. Saving, syncing and the history then work by themselves, because they handle fields by name.
 
-```js
-item.extra.note = 'Use the smoked paprika.\nServes six.';
-item.extra.list = 'lq3x-8fk2';   // this item stands for another list
-```
-
-Neither exists yet, but they show how two plans fit in:
-
-- **Longer notes:** `extra.note` needs only a bigger box on the page. The server already accepts up to 10,000 bytes of extras for each item (`maxExtra`).
-- **Lists inside lists:** an item with `extra.list` holds the id of another list, the way a tree node in C holds a pointer to another node. The page would draw that list below the item. The server also needs new rules then, such as whether sharing the outer list shares the inner one, and a check against two lists that contain each other.
-
-In Go, `Extra` has the type `json.RawMessage`. It tells the JSON library to hand over that part as plain text without looking inside. So the server saves and returns details it knows nothing about, and an older page that is still open doesn't lose them either.
-
-The price is that the compiler and the database can't check what is in there. When something has to be searched or sorted on the server, such as a due date, give it a column of its own with a new upgrade step.
+For something small there is also `extra`, a JSON object that the server stores without looking inside. Its Go type is `json.RawMessage`, which tells the JSON library to hand over that part as plain text. That needs no change on the server at all, up to 10,000 bytes for each item (`maxExtra`). The price is that the compiler and the database can't check what is in there, or search it.
 
 ## Three ideas used in both
 
-- **Revisions.** The server gives every saved change the next number. A browser says "the newest I have is 41" and gets only what came after.
-- **Deleting leaves a marker.** The server clears the text but keeps a row marked `deleted`. Without it, your other devices would never learn that the item had gone. A deleted list keeps a marker too, and its items are removed with it. Deleting a list is final on the server, so Undo makes a new list with the same contents.
+- **Change numbers.** The server gives every saved change the next number. A browser says "the newest I have is 41" and gets only what came after.
+- **Deleting is a mark.** The server keeps the row and sets `deleted`. Without it, your other devices would never learn that the item had gone. Deleting a list marks only the list, and what is inside goes out of sight with it. So Undo only has to take the mark off again.
 - **Never trust the browser.** Anyone can send the server any message without using the page. So the server checks everything itself, even what the page already checked.
 
 ## Try it
@@ -292,9 +361,9 @@ Open `http://localhost:8080/`. The files in `web` are copied into the program wh
 Three small changes to start with:
 
 1. **JavaScript:** in `app.js`, change `UNDO_MS` so the Undo bar stays for 15 seconds.
-2. **JavaScript:** in `render`, swap `a` and `b` in the sort line to put the oldest item first.
+2. **JavaScript:** in `itemsIn`, swap `a.position` and `b.position` to turn the order of everything around.
 3. **Go:** in `password.go`, change `minPassword` to 12. Then find the two places in `app.js` that tell people it's 10. The compiler can't catch that kind of mismatch.
 
-`go test .` runs the automatic checks in `server_test.go`. Run it after changing any Go code.
+`go test .` runs the automatic checks in `server_test.go` and `items_test.go`. Run it after changing any Go code.
 
 In the browser, press F12 and open the Console. JavaScript errors appear there, and `console.log(state)` in the code is the equivalent of `printf`.
