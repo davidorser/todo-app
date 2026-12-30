@@ -38,6 +38,7 @@ In this order:
 | Bold, headings and other formatting | Medium | Matters once there are long notes. |
 | Photos on an item | Large | Needs file uploads, storage and offline handling. |
 | Download your own data | Small | The server backup covers this for now. |
+| Choose the list that opens first | Small | Set a home list for when you sign in on a new device. Today the app opens the list at the top. |
 
 ## Not planned
 

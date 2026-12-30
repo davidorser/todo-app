@@ -1,6 +1,6 @@
 #!/bin/bash
 # Updates a copy of the to-do app to the newest version, after backing it up.
-# QUICKSTART.md has the same steps by hand.
+# QUICKTEST.md has the same steps by hand.
 #
 # Run it in the folder that holds your copies, such as /opt/docker:
 #

@@ -17,6 +17,9 @@ const CHECK_STREAM_MS = 3000;
 const SYNC_DELAY_MS = 300;
 const ASK_LIMIT_MS = 20000; // give up on a request after this
 const MAX_CHANGES = 200; // the most the server takes at once
+const MAX_TITLE = 500; // the longest title the server takes, see items.go
+const MAX_IMPORT = 1000; // the most items in one imported list
+const MAX_IMPORT_DEPTH = 40; // a little less than maxDepth in items.go
 
 // What the server's error codes mean in words.
 const PROBLEMS = {
@@ -32,6 +35,7 @@ const PROBLEMS = {
   cannot_move: 'Only its owner can move that there.',
   no_list: 'You can\u2019t do that any more, because this list has changed.',
   not_saved: 'This list isn\u2019t saved on the server yet. Check your connection and try again.',
+  not_text: 'That file isn\u2019t plain text, or it is too big. If it is a document, copy its text and paste it here.',
   unreachable: 'Can\u2019t reach the server. Check your connection and try again.',
 };
 
@@ -48,7 +52,7 @@ let needsSignIn = false;
 let firstTime = false; // the sign-in form is asking for a new password
 let offline = false;
 let outdated = false; // the server is newer than this page
-let panel = ''; // the form that covers the to-dos: 'edit', 'share', 'find' or ''
+let panel = ''; // the form that covers the to-dos: 'edit', 'import', 'share', 'find' or ''
 let panelItemId = ''; // the id of the item in that form, or '' for a new list
 let editingId = ''; // the id of the item whose title is being edited, or ''
 let arranging = false; // each row has a handle to move it by
@@ -57,6 +61,8 @@ let choosingList = false; // a phone is showing all lists instead of one
 let foundLists = null; // the lists found by the last search, or null while it runs
 let foundText = ''; // what that search was for
 let waiting = 0; // how many lists others have shared with us that we haven't added
+let importFile = ''; // the name of the file that was chosen for an import, or ''
+let importName = ''; // the list name that the page filled in by itself, or ''
 let listToShow = ''; // the id of a list to show as soon as the server has sent it
 let undoSteps = []; // what Undo has to put back, see offerUndo
 let undoShow = ''; // the id of an item that Undo should open again, or ''
@@ -211,6 +217,12 @@ function newItem(parent, title, whenDone, newItems) {
     created: Date.now(), // milliseconds since 1970
   });
   return item;
+}
+
+// What new items start with one level further down. The rule passes on to the next
+// level, but dots stop here.
+function settingBelow(setting) {
+  return setting === 'none' ? 'done' : setting;
 }
 
 // The position that puts something above everything else in there.
@@ -620,6 +632,7 @@ function render() {
   }
   $('app').hidden = !signedIn || panel !== '';
   $('edit-form').hidden = !signedIn || panel !== 'edit';
+  $('import-form').hidden = !signedIn || panel !== 'import';
   $('share-form').hidden = !signedIn || panel !== 'share';
   $('find-form').hidden = !signedIn || panel !== 'find';
   $('lists').hidden = !signedIn;
@@ -1279,6 +1292,295 @@ function setNewItems(item, setting) {
   change(item, { newItems: setting });
 }
 
+// ---- Importing a list ----
+
+// Turns text into a list. index.html explains the format to the user. This only
+// reads the text and changes nothing. It returns an object with:
+//   title    the name of the list, or '' if the text has none
+//   lines    one object for each item, see below
+//   problem  why it can't be imported, or ''
+function readList(text) {
+  if (/^\s*[\u2b1c\u25ef\u2705\u2714]/m.test(text)) { // m: ^ fits at every line's start
+    return readMicrosoftList(text);
+  }
+  let title = '';
+  const lines = [];
+  // The lines that the next one could be inside, as positions in `lines`. This
+  // array is used as a stack: push adds to its end, and pop takes that off again.
+  const above = [];
+  const rows = text.split('\n');
+  for (let i = 0; i < rows.length; i++) {
+    const line = readLine(rows[i]);
+    if (!line.title) {
+      continue; // an empty line, or only dashes
+    }
+    if (line.title.length > MAX_TITLE) {
+      return { title, lines, problem: tooLong(i) };
+    }
+    if (line.depth === 1 && !title && lines.length === 0) {
+      title = line.title;
+      continue;
+    }
+    // Leave everything that isn't further to the left than this line.
+    while (above.length > 0 && lines[above[above.length - 1]].depth >= line.depth) {
+      above.pop();
+    }
+    if (above.length >= MAX_IMPORT_DEPTH) {
+      return { title, lines, problem: 'Line ' + (i + 1) + ' is inside too many others.' };
+    }
+    line.parent = above.length > 0 ? above[above.length - 1] : -1;
+    above.push(lines.length);
+    lines.push(line);
+  }
+  return { title, lines, problem: tooMany(lines) };
+}
+
+function tooMany(lines) {
+  return lines.length > MAX_IMPORT
+    ? 'That is ' + lines.length + ' items, and one list can take ' + MAX_IMPORT + '. Split it into smaller ones.'
+    : '';
+}
+
+// Reads the text that Microsoft To Do makes with "Email list". It returns the same
+// as readList. Every task starts with an empty square or a check mark, and its steps
+// are the same but further to the right:
+//
+//	Drinks
+//
+//	[] Huapala
+//	        [] Add ice
+//	        Notes: 1 oz gin
+//	Lemon twist
+//
+//	Completed
+//	[x] Cider
+//
+// Only the first line of a note is moved to the right. So a line without a mark
+// belongs to whatever came before it: a note, or a step of several lines.
+function readMicrosoftList(text) {
+  let title = '';
+  const lines = [];
+  let task = -1; // the position in `lines` of the last task
+  let inStep = false; // the last mark was a step's, and no note has started since
+  let completed = false; // the heading for the completed tasks has been found
+  const rows = text.split('\n');
+  for (let i = 0; i < rows.length; i++) {
+    const words = rows[i].trim();
+    // Some of the marks are followed by \ufe0f, which asks for the colored picture.
+    const mark = words.match(/^([\u2b1c\u25ef\u2705\u2714])\ufe0f?\s*/);
+    if (mark) {
+      const line = {
+        title: withoutBullet(words.slice(mark[0].length)),
+        parent: -1,
+        dot: false,
+        box: '\u2705\u2714'.includes(mark[1]) ? '[x]' : '',
+      };
+      if (!line.title) {
+        continue;
+      }
+      if (line.title.length > MAX_TITLE) {
+        return { title, lines, problem: tooLong(i) };
+      }
+      inStep = task !== -1 && /^\s/.test(rows[i]);
+      if (inStep) {
+        line.parent = task;
+      } else {
+        task = lines.length;
+      }
+      lines.push(line);
+    } else if (task === -1) {
+      title = title || words; // the first line that isn't empty
+    } else if (!completed && isCompletedHeading(rows, i)) {
+      completed = true;
+    } else {
+      const isNote = /^\s+Notes:/.test(rows[i]);
+      inStep = inStep && !isNote;
+      const line = withoutBullet(isNote ? words.slice('Notes:'.length).trim() : words);
+      for (const piece of cutUp(line)) {
+        lines.push({ title: piece, parent: task, dot: !inStep, box: '' });
+      }
+    }
+  }
+  if (title.length > MAX_TITLE) {
+    title = '';
+  }
+  return { title, lines, problem: tooMany(lines) };
+}
+
+// Whether this is the word "Completed", in any language: a line by itself between an
+// empty one and the first task that is done.
+function isCompletedHeading(rows, i) {
+  return rows[i - 1].trim() === '' && /^\u2705/.test(rows[i + 1] || '');
+}
+
+// Cuts a text into pieces that are short enough for a title, after a sentence if
+// possible. An empty text gives no pieces.
+function cutUp(text) {
+  const pieces = [];
+  while (text.length > MAX_TITLE) {
+    const start = text.slice(0, MAX_TITLE);
+    let cut = start.lastIndexOf('. ') + 1; // lastIndexOf gives -1 if there is none
+    if (cut === 0) {
+      cut = start.lastIndexOf(' ');
+    }
+    if (cut <= 0) {
+      cut = MAX_TITLE;
+    }
+    pieces.push(text.slice(0, cut));
+    text = text.slice(cut).trim();
+  }
+  if (text) {
+    pieces.push(text);
+  }
+  return pieces;
+}
+
+function tooLong(row) {
+  return 'Line ' + (row + 1) + ' is too long. An item can have ' + MAX_TITLE + ' characters.';
+}
+
+// Takes off a dash, star or round bullet (\u2022) at the start. A line of nothing but
+// dashes and the like becomes ''. \u0085 is a rare line break that only the server
+// counts as a space, and it refuses a title of only spaces.
+function withoutBullet(text) {
+  return /^[-*+=_#\u2022\u0085\s]*$/.test(text) ? '' : text.replace(/^[-*+\u2022]\s+/, '');
+}
+
+// Reads one line of the text. The patterns between slashes are regular expressions.
+// In them, ^ is the start of the line, \s a space or tab, + "one or more" and
+// {1,6} "one to six". `match` gives null if the text doesn't fit the pattern.
+function readLine(row) {
+  const line = {
+    title: row.trim(), // without the spaces around it
+    depth: 0, // how far to the right it is
+    parent: -1, // the position in `lines` of the line it is inside, or -1
+    dot: false, // it gets no checkbox, whatever the others get
+    box: '', // '[ ]', '[x]' or '' for neither
+  };
+  const hashes = line.title.match(/^(#{1,6})\s+/);
+  if (hashes) {
+    // hashes[0] is all that fits the pattern, and hashes[1] the part in brackets.
+    line.title = line.title.slice(hashes[0].length);
+    line.dot = true;
+    line.depth = hashes[1].length;
+  } else {
+    // At least 10, so that it is further to the right than any heading.
+    line.depth = 10 + row.replaceAll('\t', '    ').search(/\S/); // the first non-space
+    line.title = withoutBullet(line.title);
+    const box = line.title.match(/^\[([ xX]?)\](\s+|$)/);
+    if (box) {
+      line.title = line.title.slice(box[0].length);
+      line.box = box[1].toLowerCase() === 'x' ? '[x]' : '[ ]';
+    }
+  }
+  line.title = withoutBullet(line.title); // "- [ ] -" is nothing either
+  return line;
+}
+
+function openImportForm() {
+  openPanel('import', '');
+  importFile = '';
+  importName = '';
+  $('import-text').value = '';
+  $('import-file').value = '';
+  $('import-name').value = '';
+  $('import-items').value = 'done';
+  importChanged();
+  render();
+  $('import-text').focus();
+}
+
+// Says what the text would become, and fills in the name unless someone typed one.
+function importChanged() {
+  const text = $('import-text').value;
+  const list = readList(text);
+  const name = list.title || importFile;
+  if ($('import-name').value === importName) {
+    $('import-name').value = name;
+    importName = name;
+  }
+  let note = list.lines.length === 1 ? 'This makes 1 item.' : 'This makes ' + list.lines.length + ' items.';
+  if (!text) {
+    note = '';
+  }
+  $('import-note').textContent = list.problem || note;
+}
+
+// Puts the text of the chosen file in the box, where it can still be changed. The
+// file is not sent anywhere: the browser reads it.
+async function readImportFile() {
+  const file = $('import-file').files[0];
+  if (!file) {
+    return;
+  }
+  showProblem('');
+  let text = '';
+  try {
+    // Don't even open something huge, such as a video.
+    text = file.size > 1000000 ? '\0' : await file.text();
+  } catch {
+    text = '\0';
+  }
+  // Text has no zero bytes, but pictures and Word documents do.
+  if (text.includes('\0')) {
+    $('import-file').value = '';
+    showProblem('not_text');
+    return;
+  }
+  importFile = file.name.replace(/\.[^.]*$/, ''); // without .txt at the end
+  $('import-text').value = text;
+  importChanged();
+}
+
+function saveImport() {
+  const list = readList($('import-text').value);
+  const name = $('import-name').value.trim();
+  if (list.problem || list.lines.length === 0) {
+    $('import-text').focus(); // the note below it says what is wrong
+    return;
+  }
+  if (!name) {
+    $('import-name').value = ''; // spaces only
+    $('import-name').focus();
+    return;
+  }
+  state.current = addImported(name, $('import-items').value, list.lines);
+  panel = '';
+  dataChanged();
+  scrollToCurrentList();
+  window.scrollTo(0, 0);
+}
+
+// Makes the list and its items, and returns the id of the list. `setting` is the
+// whenDone for its items.
+function addImported(name, setting, lines) {
+  const list = newItem(state.home, name, 'none', setting);
+  state.items.push(list);
+  const ids = []; // the id of the item made from each line
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    let whenDone = setting;
+    if (line.dot) {
+      whenDone = 'none';
+    } else if (line.box && setting === 'none') {
+      whenDone = 'done';
+    }
+    const item = blankItem(newId(), state.user);
+    change(item, {
+      parent: line.parent === -1 ? list.id : ids[line.parent],
+      position: i,
+      title: line.title,
+      whenDone: whenDone,
+      doneAt: line.box === '[x]' ? Date.now() : 0,
+      newItems: line.dot ? setting : settingBelow(setting),
+      created: Date.now(),
+    });
+    ids.push(item.id);
+    state.items.push(item);
+  }
+  return list.id;
+}
+
 // ---- Sharing lists ----
 
 // Sharing is decided on the server, so unlike the rest of the app it needs a
@@ -1764,9 +2066,7 @@ $('add-form').addEventListener('submit', (event) => {
   const title = $('new-item').value.trim();
   const open = findShown(state.current);
   if (title && open) {
-    // The rule for new items passes on to the next level, but dots stop here.
-    const next = open.newItems === 'none' ? 'done' : open.newItems;
-    state.items.push(newItem(open.id, title, open.newItems, next));
+    state.items.push(newItem(open.id, title, open.newItems, settingBelow(open.newItems)));
     dataChanged();
     $('new-item').value = '';
   }
@@ -1800,6 +2100,15 @@ $('place').addEventListener('change', placeChanged);
 $('edit-form').addEventListener('submit', (event) => {
   event.preventDefault();
   saveEditForm();
+});
+
+$('import-list').addEventListener('click', openImportForm);
+$('cancel-import').addEventListener('click', closePanel);
+$('import-text').addEventListener('input', importChanged);
+$('import-file').addEventListener('change', readImportFile);
+$('import-form').addEventListener('submit', (event) => {
+  event.preventDefault();
+  saveImport();
 });
 
 $('share-list').addEventListener('click', openShareForm);
