@@ -14,6 +14,27 @@ The number in brackets is the git commit where that version ends. The newest ver
 - Before you create the lists, the page shows which ones you will get. It also counts the pictures and the notes from the trash, which are left out.
 - You can also unpack the zip file and choose some of its `.json` files.
 
+**Fixed**
+
+- Right after signing in, Tab goes to the **Add** box again, and not to **Add note**.
+
+**Before you update**
+
+- Nothing to prepare. The database layout is the same as in version 5. Reload pages that are still open.
+
+## Version 10: clearer choices, arrows on the left, and an Add note button
+
+30 December 2026 (`326e4d8`, [PR 11](https://github.com/davidorser/todo-app/pull/11))
+
+**Added**
+
+- **Add note**, below the title of any open item that you can change. The box to write in opens right there, with no need for the settings. **Edit note** now works the same way. If you go somewhere else before you press **Save**, the text is saved too.
+
+**Changed**
+
+- The settings now ask what happens "When this item is checked off:" and "When new items inside this item are checked off:". The choices are to keep it, to delete it, or to have no checkbox at all, each with examples. **Import** has the same choices. They do the same as before, and what you chose earlier stays.
+- The arrow that unfolds an item is now at the left end of its row, before the checkbox or dot. An item with no checkbox shows its dot even when it has something inside.
+
 **Before you update**
 
 - Nothing to prepare. The database layout is the same as in version 5. Reload pages that are still open.
