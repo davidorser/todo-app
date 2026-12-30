@@ -16,6 +16,7 @@ The number in brackets is the git commit where that version ends. The newest ver
 
 **Changed**
 
+- The list icon is lighter on items with nothing inside. It still opens them, so that you can add things.
 - **Import** keeps the notes from Microsoft To Do as notes, exactly as they were written.
 
 **Before you update**

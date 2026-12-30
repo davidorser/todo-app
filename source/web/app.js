@@ -1024,8 +1024,11 @@ function makeRow(item, depth, tree) {
     }
     if (item.note) {
       row.append(makeIcon('open-note', 'Open, has a note', item, () => showItem(item.id)));
-    } else {
+    } else if (hasInside) {
       row.append(makeIcon('open', 'Open', item, () => showItem(item.id)));
+    } else {
+      // Two classes. The second one makes the icon lighter.
+      row.append(makeIcon('open nothing-inside', 'Open, to add items inside', item, () => showItem(item.id)));
     }
     if (mayDelete(item)) {
       row.append(makeIcon('remove', 'Delete', item, () => deleteItem(item.id)));
