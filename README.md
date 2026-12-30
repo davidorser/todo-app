@@ -3,6 +3,7 @@
 Small to-do list app. Runs on phones and computers. Features so far:
 * Lists can hold other lists and to-dos, as deep as you like.
 * Each list can keep its checked items, as for packing, or remove them, as for groceries.
+* Import a list from pasted text or a text file.
 * Lists are sharable between users, and everyone on a list can share it further.
 * Changes show up on everyone's screen in less than a second.
 * Every change is recorded, for a history that the page will show in a later version.
@@ -19,6 +20,35 @@ One Go program serves a javascript web page, handles sign-in and keeps everyone'
 | [source](source) | The Go and JavaScript code, and the `Dockerfile` that packs it |
 | [source/WALKTHROUGH.md](source/WALKTHROUGH.md) | A tour of the code for a C or C++ programmer |
 | [source/INSTALL.md](source/INSTALL.md) | Run it without Docker or administrator rights |
+
+## Import a list
+
+Press **Import** and paste text such as this, or choose a text file with it:
+
+```
+# Camping trip
+## Food
+Marshmallows
+[x] Coffee
+## Gear
+Tent
+    Poles
+    Pegs
+```
+
+| In the text | What it becomes |
+|---|---|
+| A line | An item. Empty lines are skipped |
+| `# ` on the first line | The name of the list. Without it, the name of the file is used, or you type one |
+| Spaces or a tab before a line | It goes inside the line above that is further to the left |
+| `## ` | A heading: an item with no checkbox. The lines below it go inside, up to the next heading. `### ` goes inside `## `, and so on |
+| `[x] ` | An item that is already checked off |
+| `[ ] ` | An item with a checkbox, even in a list that you import without checkboxes |
+| `- `, `* `, `+ ` or `• ` before an item | Left out |
+
+This is a small part of Markdown, so lists from many other apps work as they are. The list is an ordinary one afterwards, and you can move it into another list in its settings.
+
+## Build it
 
 `INSTALL.md` starts from a ready-made program, which isn't in this repository. To make it yourself with Go 1.27 or newer, run this in the `source` folder, then continue from step 2 of that guide:
 

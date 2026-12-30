@@ -279,6 +279,35 @@ A mouse can drag any row. A finger needs the handles that **Arrange** shows, bec
 
 `mayMove` first checks two things: an item can't go inside itself, and only its owner can take something out of a shared list. The server checks both again, in `mayChange`.
 
+## Importing a list
+
+**Import** turns text into items. All of it runs in the page, in `app.js`. The server isn't involved: it gets the new items through `sync`, as if you had typed them one by one very quickly.
+
+1. **`readImportFile`** reads the file you choose and puts its text in the box. `await file.text()` is like `fopen` and `fread` in one call. A page can only read a file that you picked yourself.
+2. **`readList`** goes through the text and returns an array with one object for each item. It changes nothing, so `importChanged` can run it at every key press to count the items.
+3. **`addImported`** makes the real items when you press **Create list**.
+
+**A stack finds what each line is inside.** Every line has a `depth`, which says how far to the right it starts. `above` holds the lines that the next one could be inside. For each new line, the ones that aren't further to the left are taken off, and whatever is then on top is the parent:
+
+| Line | `above` before it | Taken off | Inside |
+|---|---|---|---|
+| `Tent` | empty | | the list itself |
+| `    Poles` | Tent | | Tent |
+| `    Pegs` | Tent, Poles | Poles | Tent |
+| `Stove` | Tent, Pegs | Pegs, Tent | the list itself |
+
+JavaScript has no separate stack type. Any array can do it, with `push` and `pop`. C++ has `std::stack` for the same job.
+
+Headings use the same code. `##` gets depth 2 and `###` gets 3, while ordinary lines start at 10. So a line is always inside the heading above it, and a new heading ends the one before.
+
+**Regular expressions** are patterns for text, written between slashes. In C you would compare one character after another. `readLine` uses this one to find a heading:
+
+```js
+const hashes = line.title.match(/^(#{1,6})\s+/);
+```
+
+Read it as "at the start (`^`), one to six `#`, then one or more spaces (`\s+`)". The result is `null` if the text doesn't fit. Otherwise it is an array: `hashes[0]` is everything that fitted, and `hashes[1]` is the part in round brackets, so its length is the level of the heading. PHP's `preg_match` and Python's `re` use nearly the same patterns.
+
 ## How the items are stored
 
 The database has three tables for this. `upgradeToVersion5` in `upgrades.go` makes them:

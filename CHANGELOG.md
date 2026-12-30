@@ -4,9 +4,23 @@ What changed in each version of the to-do app, newest first. Every change to the
 
 The number in brackets is the git commit where that version ends. The newest version has only a link to its pull request, which shows the commit once it is merged. [DOCKER.md](DOCKER.md#update-it) explains how to update, and how to go back to an older version.
 
+## Version 8: import a list from text
+
+30 December 2026 ([PR 10](https://github.com/davidorser/todo-app/pull/10))
+
+**Added**
+
+- **Import**, below **+ New list**, makes a new list from text that you paste or take from a text file. Each line becomes an item. Before you create the list, the page says how many items it will have, and you can still change the text.
+- Items can go inside others, be checked off already, or stand below headings. [README.md](README.md#import-a-list) shows the format, and so does the form itself.
+- One import can have up to 1,000 items of up to 500 characters each. If something doesn't fit, the page says which line and imports nothing.
+
+**Before you update**
+
+- Nothing to prepare. The database layout is the same as in version 5. Reload pages that are still open to get the new button.
+
 ## Version 7: changes show up at once
 
-30 December 2026 ([PR 8](https://github.com/davidorser/todo-app/pull/8))
+30 December 2026 (`7480da7`, [PR 8](https://github.com/davidorser/todo-app/pull/8))
 
 **Changed**
 
@@ -20,7 +34,7 @@ The number in brackets is the git commit where that version ends. The newest ver
 
 ## Version 6: lists inside lists
 
-29 December 2026 ([PR 6](https://github.com/davidorser/todo-app/pull/6))
+29 December 2026 (`7fb35fd`, [PR 6](https://github.com/davidorser/todo-app/pull/6))
 
 **Added**
 
@@ -48,7 +62,7 @@ The number in brackets is the git commit where that version ends. The newest ver
 
 ## Version 5: one structure for everything
 
-29 December 2026 ([PR 4](https://github.com/davidorser/todo-app/pull/4))
+29 December 2026 (`445fcef`, [PR 4](https://github.com/davidorser/todo-app/pull/4))
 
 This version changes how everything is stored, to make room for lists inside lists, notes, subtitles and due dates. The page looks almost the same for now.
 
@@ -77,7 +91,7 @@ This version changes how everything is stored, to make room for lists inside lis
 
 ## Version 4: a better way to switch lists
 
-28 December 2026 ([PR 3](https://github.com/davidorser/todo-app/pull/3))
+28 December 2026 (`8090f92`, [PR 3](https://github.com/davidorser/todo-app/pull/3))
 
 **Changed**
 
