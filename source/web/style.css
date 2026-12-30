@@ -139,7 +139,8 @@ input { font: inherit; color: inherit; }
 
 #edit-form, #edit-form div:not(.buttons), #share-form, #find-form, #share-add { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.5rem; max-width: 26rem; }
 #edit-form label, #share-add label, #find-form label { font-weight: 600; }
-#edit-form select { width: 100%; font: inherit; color: inherit; }
+/* A little smaller than other text, so that the longest choice fits on a phone. */
+#edit-form select { width: 100%; padding: 0 0 0 0.5rem; font: inherit; font-size: 1rem; color: inherit; }
 #place-note:empty { display: none; }
 #share-code { margin: 0; }
 #share-code strong { font-family: ui-monospace, Consolas, monospace; letter-spacing: 0.05em; user-select: all; }
@@ -207,6 +208,9 @@ h1 .edit, h2 .edit { width: 100%; height: auto; margin: 0; font: inherit; letter
   border-width: 0 2px 2px 0;
   transform: rotate(-45deg);
 }
+/* In the open list the arrow is left of the checkbox, so both are a bit narrower. */
+#app .fold, .no-fold { flex: none; width: 2rem; }
+#app .check, #app .dot { width: 2.25rem; }
 .fold[aria-expanded="true"]::before { transform: rotate(45deg); }
 .dot::before { content: ""; width: 0.4rem; height: 0.4rem; border-radius: 50%; background: var(--edge); }
 .inside-count { flex: none; padding: 0.7rem 0.25rem; color: var(--muted); }

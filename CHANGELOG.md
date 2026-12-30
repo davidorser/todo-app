@@ -4,6 +4,19 @@ What changed in each version of the to-do app, newest first. Every change to the
 
 The number in brackets is the git commit where that version ends. The newest version has only a link to its pull request, which shows the commit once it is merged. [DOCKER.md](DOCKER.md#update-it) explains how to update, and how to go back to an older version.
 
+## Version 8: clearer choices, and arrows on the left
+
+30 December 2026 ([PR 11](https://github.com/davidorser/todo-app/pull/11))
+
+**Changed**
+
+- The settings now ask what happens "When checked off:", for an item and for the new items inside it. The choices are **Keep (packing, recipes, etc.)**, **Delete (Groceries, To-Do Lists, etc.)** and **No Checkbox (Names, steps, lists, etc.)**. They do the same as before, and what you chose earlier stays.
+- The arrow that unfolds an item is now at the left end of its row, before the checkbox or dot. An item with no checkbox shows its dot even when it has something inside.
+
+**Before you update**
+
+- Nothing to prepare. The database layout is the same as in version 5. Reload pages that are still open.
+
 ## Version 7: changes show up at once
 
 30 December 2026 ([PR 8](https://github.com/davidorser/todo-app/pull/8))

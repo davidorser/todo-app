@@ -913,24 +913,18 @@ function addRows(list, items, depth, tree) {
   }
 }
 
-// Makes the page elements for one item: a checkbox, dot or arrow, the text, and
-// then the buttons, or a handle to move it.
+// Makes the page elements for one item: an arrow if something is inside, a checkbox
+// or dot, the text, and then the buttons, or a handle to move it.
 function makeRow(item, depth, tree) {
   const row = document.createElement('li');
   row.dataset.id = item.id;
   row.className = isDone(item) ? 'done' : '';
   row.style.paddingLeft = indent(depth);
 
+  // Rows without an arrow get an empty space instead, so that all checkboxes line up.
   const hasInside = tree.has(item.id);
-  if (item.whenDone !== 'none') {
-    row.append(makeCheckbox(item));
-  } else if (hasInside) {
-    row.append(makeFoldButton(item));
-  } else {
-    const dot = document.createElement('span');
-    dot.className = 'dot';
-    row.append(dot);
-  }
+  row.append(hasInside ? makeFoldButton(item) : makeSpan('no-fold'));
+  row.append(item.whenDone === 'none' ? makeSpan('dot') : makeCheckbox(item));
 
   row.append(makeTitle(item));
 
@@ -940,9 +934,6 @@ function makeRow(item, depth, tree) {
     count.textContent = countToDo(item.id, tree) || tree.get(item.id).length;
     count.title = describeInside(item.id, tree);
     row.append(count);
-    if (item.whenDone !== 'none') {
-      row.append(makeFoldButton(item)); // its usual place has the checkbox
-    }
   }
   if (arranging) {
     row.append(makeHandle(item));
@@ -957,6 +948,13 @@ function makeRow(item, depth, tree) {
   }
   makeDraggable(row, item.id);
   return row;
+}
+
+// An empty element. What it looks like is up to its class in style.css.
+function makeSpan(className) {
+  const span = document.createElement('span');
+  span.className = className;
+  return span;
 }
 
 // style.css has the picture for each of these classes.
@@ -1365,7 +1363,7 @@ function toggleItem(id) {
   }
   if (item.whenDone === 'delete' && !item.doneAt) {
     const unfinished = countToDo(id, buildTree());
-    const question = 'This also removes what is inside, with ' + unfinished + ' still to do. Remove it all?';
+    const question = 'This also deletes what is inside, with ' + unfinished + ' still to do. Delete it all?';
     if (unfinished > 0 && !window.confirm(question)) {
       render(); // takes the check mark off again
       return;

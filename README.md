@@ -2,7 +2,7 @@
 
 Small to-do list app. Runs on phones and computers. Features so far:
 * Lists can hold other lists and to-dos, as deep as you like.
-* Each list can keep its checked items, as for packing, or remove them, as for groceries.
+* Each list can keep its checked items, as for packing, or delete them, as for groceries.
 * Lists are sharable between users, and everyone on a list can share it further.
 * Changes show up on everyone's screen in less than a second.
 * Every change is recorded, for a history that the page will show in a later version.

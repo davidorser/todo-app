@@ -260,9 +260,9 @@ Items can go inside items inside items, up to 50 deep.
 
 | `whenDone` | What checking it off does |
 |---|---|
-| `delete` | Removes it, as for groceries |
+| `delete` | Deletes it, as for groceries |
 | `done` | Keeps it, under Done |
-| `none` | Nothing. It has a dot in place of a checkbox, or an arrow if there is something inside |
+| `none` | Nothing. It has a dot in place of a checkbox |
 
 An item also has `newItems`, the `whenDone` that new items inside it start with. `toggleItem` in `app.js` does the rest.
 
