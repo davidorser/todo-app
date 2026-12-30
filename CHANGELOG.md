@@ -44,7 +44,7 @@ The number in brackets is the git commit where that version ends. The newest ver
 - The gear icon on each row opens the item's settings: what checking it off does, what new items inside it start with, and what it is inside.
 - With a mouse, drag any row to another place. This also works between the lists on the left and the open list, and into the middle of another row to put it inside. On a touch screen, press **Arrange** first to get a handle on each row. The handles also work with the up and down keys. Moving something to another list can be undone.
 - If moving something means that more people can see it, the settings name them before you save. After dragging, the Undo bar does.
-- [QUICKSTART.md](QUICKSTART.md), with `todo-copy.sh` to make a test copy with your own lists, and `todo-update.sh` to back up and update the live app.
+- [QUICKTEST.md](QUICKTEST.md), called `QUICKSTART.md` at the time, with `todo-copy.sh` to make a test copy with your own lists, and `todo-update.sh` to back up and update the live app.
 
 **Changed**
 

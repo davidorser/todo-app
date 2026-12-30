@@ -1,7 +1,7 @@
 #!/bin/bash
 # Makes a separate copy of the to-do app for testing. It starts with the lists,
 # people and passwords of a copy that is already running, and doesn't change that
-# one. QUICKSTART.md has the same steps by hand.
+# one. QUICKTEST.md has the same steps by hand.
 #
 # Run it in the folder that holds your copies, such as /opt/docker:
 #
