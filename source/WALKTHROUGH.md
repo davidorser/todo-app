@@ -11,7 +11,7 @@ There are two programs:
 
 They share no memory. They talk only by sending text messages called requests and replies, in a format called JSON.
 
-If you think in FRC terms, the page is like the driver station and the server is like the robot. Neither one has a `loop()` that you write, though. Setup code says "when this happens, call that function", and then the program waits. The loop exists, but the browser and Go's web library run it for you.
+If you think in FIRST Robotics terms, the page is like the driver station and the server is like the robot. Neither one has a `loop()` that you write, though. Setup code says "when this happens, call that function", and then the program waits. The loop exists, but the browser and Go's web library run it for you.
 
 | File | What it does |
 |---|---|
