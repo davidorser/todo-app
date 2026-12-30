@@ -1,6 +1,7 @@
 # To-do app
 
 Small to-do list app. Runs on phones and computers. Features so far:
+* Lists can hold other lists and to-dos, as deep as you like.
 * Each list can keep its checked items, as for packing, or remove them, as for groceries.
 * Lists are sharable between users, and everyone on a list can share it further.
 * Every change is recorded, for a history that the page will show in a later version.
@@ -10,7 +11,7 @@ One Go program serves a javascript web page, handles sign-in and keeps everyone'
 | Where | What it is |
 |---|---|
 | [DOCKER.md](DOCKER.md) | Install and update it with Docker. Start here. |
-| [QUICKSTART.md](QUICKSTART.md) | Set up a separate copy on its own port, by hand or with [todo-copy.sh](todo-copy.sh) |
+| [QUICKSTART.md](QUICKSTART.md) | Make a test copy with your own lists, and update the live app. Each has a script. |
 | [CHANGELOG.md](CHANGELOG.md) | What changed in each version |
 | [compose.yaml](compose.yaml) | How Docker runs it: port, folder and user |
 | [source](source) | The Go and JavaScript code, and the `Dockerfile` that packs it |

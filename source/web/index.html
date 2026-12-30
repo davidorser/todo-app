@@ -23,18 +23,20 @@
       <ul id="list-buttons"></ul>
       <button type="button" id="new-list" class="quiet">+ New list</button>
       <button type="button" id="find-list" class="quiet">Find a list</button>
+      <button type="button" id="arrange-lists" class="quiet">Arrange</button>
     </nav>
 
     <div id="content">
-      <button type="button" id="all-lists" class="quiet" hidden>‹ All lists</button>
+      <button type="button" id="go-up" class="quiet" hidden></button>
       <button type="button" id="waiting" class="quiet" hidden></button>
 
       <header id="list-header">
         <h1 id="title">To-Do</h1>
         <p id="count" role="status"></p>
         <button type="button" id="share-list" class="quiet" hidden>Share</button>
-        <button type="button" id="edit-list" class="quiet" hidden>Edit list</button>
-        <p id="shared-note" hidden></p>
+        <button type="button" id="arrange" class="quiet" hidden>Arrange</button>
+        <button type="button" id="edit-item" class="quiet" hidden>Edit</button>
+        <p id="shared-note"></p>
       </header>
 
       <p id="problem" role="alert" hidden></p>
@@ -58,19 +60,33 @@
         <button type="button" id="switch-form" class="quiet">First time here?</button>
       </form>
 
-      <form id="list-form" hidden>
-        <h2 id="list-form-title"></h2>
-        <label for="list-name">Name</label>
-        <input id="list-name" type="text" maxlength="60" autocomplete="off" enterkeyhint="done" required>
-        <fieldset>
-          <legend>When I check something off</legend>
-          <label><input type="radio" name="rule" id="rule-keep" checked> Keep it under Done, as for packing</label>
-          <label><input type="radio" name="rule" id="rule-remove"> Remove it, as for groceries</label>
-        </fieldset>
+      <form id="edit-form" hidden>
+        <h2 id="edit-title"></h2>
+        <label for="item-name">Name</label>
+        <input id="item-name" type="text" maxlength="500" autocomplete="off" enterkeyhint="done" required>
+        <label for="place">Inside</label>
+        <select id="place"></select>
+        <p id="place-note" class="note" role="status"></p>
+        <div id="when-done-field">
+          <label for="when-done">When I check it off</label>
+          <select id="when-done">
+            <option value="done">Keep it under Done</option>
+            <option value="delete">Remove it</option>
+            <option value="none">It has no checkbox, only a dot</option>
+          </select>
+        </div>
+        <div id="new-items-field">
+          <label for="new-items">New items inside it</label>
+          <select id="new-items">
+            <option value="done">Kept when checked (packing)</option>
+            <option value="delete">Removed when checked (groceries)</option>
+            <option value="none">No checkbox (names, recipe steps)</option>
+          </select>
+        </div>
         <div class="buttons">
-          <button type="submit" id="save-list" class="primary"></button>
-          <button type="button" id="cancel-list" class="quiet">Cancel</button>
-          <button type="button" id="delete-list" class="quiet danger">Delete list</button>
+          <button type="submit" id="save-item" class="primary"></button>
+          <button type="button" id="cancel-edit" class="quiet">Cancel</button>
+          <button type="button" id="delete-item" class="quiet danger">Delete</button>
         </div>
         <p id="delete-note" class="note">To delete this list, stop sharing it first.</p>
       </form>

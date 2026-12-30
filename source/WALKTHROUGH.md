@@ -174,7 +174,7 @@ Read it as "find the item for which `item.id === id`". Unlike a C function point
 
 ### `filter`, `map` and `find` instead of loops
 
-These are built into every array and take a function, a bit like the ones in C++'s `<algorithm>`. `shownLists` and `itemsIn` use `filter`, and `itemsById` uses `map`. This finds the checked items on the list that is showing:
+These are built into every array and take a function, a bit like the ones in C++'s `<algorithm>`. `doneItems` uses `filter`, and `itemsById` uses `map`. This finds the checked items on the list that is showing:
 
 ```js
 return itemsIn(state.current).filter((item) => item.doneAt);
@@ -227,15 +227,15 @@ A CSS **class** has nothing to do with a C++ class. It is only a label on a part
 document.querySelector('main').classList.toggle('choosing', signedIn && choosingList);
 ```
 
-`choosingList` is an ordinary true or false variable. `chooseList` sets it when you press "All lists", and `showList` clears it when you pick one. On a wide screen the class makes no difference, because no rule there mentions it.
+`choosingList` is an ordinary true or false variable. `chooseList` sets it when you press "All lists", and `showItem` clears it when you pick one. On a wide screen the class makes no difference, because no rule there mentions it.
 
-When two CSS rules disagree and are equally specific, the later one in the file wins. That is why the rule that hides `all-lists` on wide screens comes after the one that shows it.
+When two CSS rules disagree, the more specific one wins. `#go-up` shows the button above the title, and `#go-up.to-lists` hides it on wide screens when it leads to the lists that are on the left already. If two rules are equally specific, the later one in the file wins.
 
 ## Everything is an item
 
-There is only one kind of thing in this app. A to-do is an item. A list is an item with other items inside it. At the very top, each person has one item called Home, which holds their lists. You never see it on the page yet.
+There is only one kind of thing in this app. A to-do is an item. A list is an item with other items inside it. At the very top, each person has one item called Home, which holds their lists. The page calls it "All lists".
 
-So the data is a tree. In C you might give each node pointers to its children. Here each item has only the id of the one it is inside, in `parent`, and `itemsIn` finds the children by looking for that id:
+So the data is a tree. In C you might give each node pointers to its children. Here each item has only the id of the one it is inside, in `parent`, and the children are found by looking for that id:
 
 ```
 Home
@@ -246,7 +246,13 @@ Home
     └── Socks
 ```
 
-The server accepts items inside items inside items, up to 50 deep. The page still shows only two levels, lists and what is on them.
+Items can go inside items inside items, up to 50 deep.
+
+**From parent ids to a tree.** Searching all items for each parent would be slow with thousands of them. So `buildTree` in `app.js` goes through the items once and sorts them into a `Map`, from each parent's id to an array of its children. `render` does this once and passes the result to the functions that draw. Nothing keeps it for later, so it can't be out of date.
+
+**Recursion.** Functions that work on a whole branch call themselves for each child, just as in C. `addRows` draws a row for each item, then calls itself for what is inside an unfolded one, with `depth` one higher. `countToDo` and `branchOf` work the same way.
+
+**Going up** is a loop. `pathUp` follows `parent` until it reaches Home, or until a list that someone else shared with you, because where you keep that list is your own business. Most questions about permission are about that path. `isMine` for any item on it means that you may do anything with the first one.
 
 **Checking something off** is decided by `whenDone`, which every item has:
 
@@ -254,11 +260,21 @@ The server accepts items inside items inside items, up to 50 deep. The page stil
 |---|---|
 | `delete` | Removes it, as for groceries |
 | `done` | Keeps it, under Done |
-| `none` | It has no checkbox. Lists use this |
+| `none` | Nothing. It has a dot in place of a checkbox, or an arrow if there is something inside |
 
-A list also has `newItems`, the `whenDone` that new items on it start with. `toggleItem` in `app.js` does the rest.
+An item also has `newItems`, the `whenDone` that new items inside it start with. `toggleItem` in `app.js` does the rest.
 
 Some fields are there for later and nothing on the page uses them yet: `subtitle`, `showSubtitles`, `note`, `due` and `extra`.
+
+## Moving an item
+
+Press **Arrange**, and each row gets a handle. It works with a finger, a mouse or the arrow keys, and all of it is in `app.js`.
+
+- **Following the finger.** The browser sends `pointerdown`, then many `pointermove` events, then `pointerup`. `startDrag`, `moveDrag` and `endDrag` handle them. Normally an event goes to whatever is under the finger. `setPointerCapture` sends them all to the handle where the drag began.
+- **One variable holds the state.** `drag` is `null` when nothing is being dragged. A state machine on a robot would do the same with an `enum`. While it is set, `sync` doesn't redraw, because that would replace the row under the finger.
+- **Finding the place.** `placeNextTo` works out the new `parent` and `position`. Positions are fractions, so an item between 3 and 4 gets 3.5 and no other item has to change. Every number in JavaScript is a C `double`, so this could only run out after about 50 moves into the same gap.
+
+`mayMove` first checks two things: an item can't go inside itself, and only its owner can take something out of a shared list. The server checks both again, in `mayChange`.
 
 ## How the items are stored
 
@@ -361,7 +377,7 @@ Open `http://localhost:8080/`. The files in `web` are copied into the program wh
 Three small changes to start with:
 
 1. **JavaScript:** in `app.js`, change `UNDO_MS` so the Undo bar stays for 15 seconds.
-2. **JavaScript:** in `itemsIn`, swap `a.position` and `b.position` to turn the order of everything around.
+2. **JavaScript:** in `buildTree`, swap `a.position` and `b.position` to turn the order of everything around.
 3. **Go:** in `password.go`, change `minPassword` to 12. Then find the two places in `app.js` that tell people it's 10. The compiler can't catch that kind of mismatch.
 
 `go test .` runs the automatic checks in `server_test.go` and `items_test.go`. Run it after changing any Go code.

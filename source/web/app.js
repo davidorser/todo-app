@@ -27,6 +27,7 @@ const PROBLEMS = {
   signed_out: 'You are signed out. Sign in again.',
   unknown_person: 'Nobody with that name has signed in to this app yet. Check the spelling.',
   own_name: 'That is your own name. The list is already yours.',
+  cannot_move: 'Only its owner can move that there.',
   no_list: 'You can\u2019t do that any more, because this list has changed.',
   not_saved: 'This list isn\u2019t saved on the server yet. Check your connection and try again.',
   unreachable: 'Can\u2019t reach the server. Check your connection and try again.',
@@ -36,7 +37,8 @@ const PROBLEMS = {
 //   user     the signed-in name, or '' for nobody
 //   rev      the number of the newest change this browser has
 //   home     the id of this person's top item, or '' before the first sync
-//   current  the id of the list on the screen, or '' before the first sync
+//   current  the id of the item that is open, or '' before the first sync
+//   unfolded a set of ids: { someId: true } means that item shows what is inside it
 //   items    all items, lists too, in no particular order, see newItem
 let state = loadState();
 
@@ -44,15 +46,17 @@ let needsSignIn = false;
 let firstTime = false; // the sign-in form is asking for a new password
 let offline = false;
 let outdated = false; // the server is newer than this page
-let editingId = ''; // the id of the to-do being edited, or ''
-let panel = ''; // the form that covers the to-dos: 'list', 'share', 'find' or ''
-let panelListId = ''; // the id of the list in that form, or '' for a new one
+let panel = ''; // the form that covers the to-dos: 'edit', 'share', 'find' or ''
+let panelItemId = ''; // the id of the item in that form, or '' for a new list
+let arranging = false; // each row has a handle to move it by
+let drag = null; // the row that is being moved, see startDrag, or null
 let choosingList = false; // a phone is showing all lists instead of one
 let foundLists = null; // the lists found by the last search, or null while it runs
 let foundText = ''; // what that search was for
 let waiting = 0; // how many lists others have shared with us that we haven't added
 let listToShow = ''; // the id of a list to show as soon as the server has sent it
 let undoSteps = []; // what Undo has to put back, see offerUndo
+let undoShow = ''; // the id of an item that Undo should open again, or ''
 let undoTimer = 0;
 let syncTimer = 0;
 let syncing = false; // a request is on its way
@@ -66,11 +70,13 @@ function $(id) {
 // ---- Data ----
 
 function emptyState() {
-  return { user: '', rev: 0, home: '', current: '', items: [] };
+  return { user: '', rev: 0, home: '', current: '', unfolded: {}, items: [] };
 }
 
 function loadState() {
-  const saved = readStorage(STORAGE_KEY) || emptyState();
+  // The first page of version 5 didn't save `unfolded`, so start with an empty
+  // state and copy what was saved over it.
+  const saved = Object.assign(emptyState(), readStorage(STORAGE_KEY));
   const old = readStorage(OLD_STORAGE_KEY);
   if (old) {
     addOldState(saved, old);
@@ -187,16 +193,21 @@ function blankItem(id, owner) {
 // Makes an item at the top of another one. For a list, `whenDone` is 'none'.
 function newItem(parent, title, whenDone, newItems) {
   const item = blankItem(newId(), state.user);
-  const positions = itemsIn(parent).map((other) => other.position);
   change(item, {
     parent: parent,
-    position: Math.min(1, ...positions) - 1, // `...` passes each one as an argument
+    position: topOf(parent),
     title: title,
     whenDone: whenDone,
     newItems: newItems,
     created: Date.now(), // milliseconds since 1970
   });
   return item;
+}
+
+// The position that puts something above everything else in there.
+function topOf(parent) {
+  const positions = itemsIn(parent).map((item) => item.position);
+  return Math.min(1, ...positions) - 1; // `...` passes each one as an argument
 }
 
 // Every change to an item goes through here, so that the server hears about it.
@@ -224,38 +235,132 @@ function findItem(id) {
   return state.items.find((item) => item.id === id);
 }
 
-// The items inside another one, in their order.
-function itemsIn(parent) {
-  const inside = state.items.filter((item) => item.parent === parent && !item.deleted);
-  inside.sort((a, b) => a.position - b.position || (a.id < b.id ? -1 : 1));
-  return inside;
+// ---- The tree ----
+
+// Sorts all items by what they are inside. In the Map this returns, each id leads
+// to an array with the items directly inside it, in their order. An item with
+// nothing inside isn't in the Map at all.
+function buildTree() {
+  const tree = new Map();
+  for (const item of state.items) {
+    if (item.deleted || item.id === state.home) {
+      continue;
+    }
+    if (!tree.has(item.parent)) {
+      tree.set(item.parent, []);
+    }
+    tree.get(item.parent).push(item);
+  }
+  for (const inside of tree.values()) {
+    inside.sort((a, b) => a.position - b.position || (a.id < b.id ? -1 : 1));
+  }
+  return tree;
 }
 
-// Finds a list that isn't deleted, or gives undefined.
-function findList(id) {
-  return shownLists().find((list) => list.id === id);
+// The items directly inside another one. Code that needs this for many items
+// builds the tree once and looks in there.
+function itemsIn(id) {
+  return buildTree().get(id) || [];
 }
 
-function isMine(list) {
-  return list.owner === state.user;
+// Everything inside an item, however deep. The function calls itself for each item
+// that it finds, just as in C.
+function branchOf(id, tree) {
+  const found = [];
+  for (const item of tree.get(id) || []) {
+    found.push(item, ...branchOf(item.id, tree));
+  }
+  return found;
 }
 
-// Our last own list has to stay, so that there is always one to put things on.
-function isLastOwnList(list) {
-  return isMine(list) && shownLists().filter(isMine).length === 1;
+// The item itself, the item it is inside, and so on, up to our Home. For something
+// that was shared with us it ends there, because where we keep it is our business
+// and not a part of the list.
+function pathUp(item) {
+  const path = [];
+  while (item && path.length < 100) {
+    path.push(item);
+    item = isSharedWithMe(item) ? null : findItem(item.parent);
+  }
+  return path;
 }
 
-function shownLists() {
-  return itemsIn(state.home).filter((item) => item.id !== state.home);
+// Finds an item that can be opened, or gives undefined.
+function findShown(id) {
+  const item = findItem(id);
+  return item && id !== state.home && depthOf(item, itemsById()) !== -1 ? item : undefined;
 }
 
-// If the list on the screen is gone, shows the first one.
+// If the open item is gone, opens the first list.
 function checkCurrent() {
-  if (!findList(state.current)) {
-    const lists = shownLists();
+  if (!findShown(state.current)) {
+    const lists = itemsIn(state.home);
     state.current = lists.length > 0 ? lists[0].id : '';
   }
 }
+
+// ---- Who may do what ----
+
+// The server has the last word on all of this, see mayChange in items.go. These
+// keep the page from offering what the server would refuse.
+
+function isMine(item) {
+  return item.owner === state.user;
+}
+
+// Whether the item itself was shared with us, and not something it is inside.
+function isSharedWithMe(item) {
+  return item.people.some((person) => person.name === state.user);
+}
+
+// A list belongs to its owner. It is anything that is shared by itself, or that
+// has no checkbox and other items inside.
+function isList(item) {
+  const isInside = (other) => other.parent === item.id && !other.deleted;
+  return item.people.length > 0 || (item.whenDone === 'none' && state.items.some(isInside));
+}
+
+function mayEdit(item) {
+  return pathUp(item).some(isMine) || !isList(item);
+}
+
+// Our last own list has to stay, so that there is always one to put things on.
+function isLastOwnList(item) {
+  return item.parent === state.home && isMine(item) &&
+    itemsIn(state.home).filter(isMine).length === 1;
+}
+
+function mayDelete(item) {
+  return mayEdit(item) && item.people.length === 0 && !isLastOwnList(item);
+}
+
+// Whether an item may go inside another one.
+function mayMove(item, target) {
+  const from = pathUp(item);
+  const to = pathUp(target);
+  if (!mayEdit(item) || to.includes(item)) {
+    return false; // not ours, or it would be inside itself
+  }
+  // Only its owner may take something out of the list it is shared through.
+  return from.some(isMine) || from[from.length - 1] === to[to.length - 1];
+}
+
+// The names of the other people who see what is inside this item.
+function othersOn(item) {
+  const names = new Set(); // a Set keeps only one of each
+  for (const part of pathUp(item)) {
+    if (part.people.length > 0) {
+      names.add(part.owner);
+      for (const person of part.people) {
+        names.add(person.name);
+      }
+    }
+  }
+  names.delete(state.user);
+  return [...names];
+}
+
+// ---- Saving ----
 
 // Call this after changing items.
 function dataChanged() {
@@ -340,8 +445,8 @@ async function sync() {
     showProblem(reply.error);
   }
 
-  // Don't redraw under someone who is editing. The edit redraws when it ends.
-  if (!editingId || needsSignIn) {
+  // Don't redraw under a finger that is moving a row. That redraws when it ends.
+  if (!drag || needsSignIn) {
     render();
   }
   if (syncAgain || (!reply.error && hasUnsent())) {
@@ -416,7 +521,7 @@ function mergeReply(reply, sent) {
   const kept = itemsById();
   state.items = state.items.filter((item) => isUnsent(item) || depthOf(item, kept) !== -1);
   state.rev = reply.rev;
-  if (findList(listToShow)) {
+  if (findShown(listToShow)) {
     state.current = listToShow;
     listToShow = '';
   }
@@ -456,102 +561,168 @@ function setHome(id) {
 // Redraws everything from `state`. Nothing else decides what the lists show.
 function render() {
   const signedIn = Boolean(state.user && !needsSignIn);
-  if (panel === 'share' && !findList(panelListId)) {
+  if (panel === 'share' && !findShown(panelItemId)) {
     panel = ''; // the list was deleted, or isn't shared with us any more
   }
   $('app').hidden = !signedIn || panel !== '';
-  $('list-form').hidden = !signedIn || panel !== 'list';
+  $('edit-form').hidden = !signedIn || panel !== 'edit';
   $('share-form').hidden = !signedIn || panel !== 'share';
   $('find-form').hidden = !signedIn || panel !== 'find';
   $('lists').hidden = !signedIn;
-  $('all-lists').hidden = !signedIn || panel !== '';
+  $('go-up').hidden = !signedIn || panel !== '';
   // style.css uses this class on narrow screens only.
   document.querySelector('main').classList.toggle('choosing', signedIn && choosingList);
   $('waiting').hidden = !signedIn || waiting === 0 || panel === 'find';
   $('sign-in').hidden = !needsSignIn;
   $('insecure').hidden = window.isSecureContext;
-  const list = findList(state.current);
+  const open = findShown(state.current);
   $('list-header').hidden = signedIn && panel !== ''; // the forms have their own titles
-  $('edit-list').hidden = !signedIn || !list || !isMine(list); // only the owner may
-  $('share-list').hidden = !signedIn || !list;
-  $('shared-note').hidden = !signedIn || !list || (isMine(list) && list.people.length === 0);
-  $('title').textContent = signedIn && list ? list.title : 'To-Do';
+  $('edit-item').hidden = !signedIn || !open || !mayEdit(open);
+  $('share-list').hidden = !signedIn || !open || (open.parent !== state.home && open.people.length === 0);
+  $('arrange').hidden = !signedIn || !open || itemsIn(open.id).length === 0;
+  $('title').textContent = signedIn && open ? open.title : 'To-Do';
+  $('shared-note').textContent = signedIn && open ? sharedNote(open) : '';
   if (!signedIn) {
     $('count').textContent = '';
     return;
   }
 
-  renderListButtons();
+  const tree = buildTree();
+  renderLists(tree);
   $('waiting').textContent = waiting === 1
     ? 'A list has been shared with you. Find it'
     : waiting + ' lists have been shared with you. Find them';
-  if (list) {
-    $('shared-note').textContent = isMine(list)
-      ? 'Shared with ' + list.people.map((person) => person.name).join(', ')
-      : 'Shared by ' + list.owner;
-  }
   if (panel === 'share') {
-    renderShareForm(findList(panelListId));
+    renderShareForm(findShown(panelItemId));
   }
   if (panel === 'find') {
     renderFoundLists();
   }
+  $('arrange').textContent = arranging ? 'Stop arranging' : 'Arrange';
+  $('arrange-lists').textContent = $('arrange').textContent;
 
-  const shown = list ? itemsIn(list.id) : [];
+  // The button above the title leads one level up.
+  const above = open ? findShown(open.parent) : undefined;
+  $('go-up').textContent = '\u2039 ' + (above ? above.title : 'All lists');
+  $('go-up').classList.toggle('to-lists', !above); // see style.css
+
+  const inside = (open && tree.get(open.id)) || [];
+  const doneCount = inside.filter(isDone).length;
   $('open-list').replaceChildren();
   $('done-list').replaceChildren();
-  let openCount = 0;
-  let doneCount = 0;
-  for (const item of shown) {
-    if (item.doneAt) {
-      $('done-list').append(makeRow(item));
-      doneCount++;
-    } else {
-      $('open-list').append(makeRow(item));
-      openCount++;
-    }
-  }
+  addRows($('open-list'), inside.filter((item) => !isDone(item)), 0, tree);
+  addRows($('done-list'), inside.filter(isDone), 0, tree);
 
   $('done-section').hidden = doneCount === 0;
-  $('count').textContent = openCount > 0 ? openCount + ' to do' : '';
-  $('empty').hidden = openCount > 0;
+  $('count').textContent = inside.length > 0 ? describeInside(open.id, tree) : '';
+  $('empty').hidden = inside.length > doneCount;
   $('empty').textContent = doneCount > 0
     ? 'All done.'
     : 'Nothing here yet. Type something above and press Add.';
   $('saved').textContent = savedText();
 }
 
-// Draws the button for each list, with a line such as "3 to do, from ann".
-function renderListButtons() {
+function isDone(item) {
+  return item.whenDone !== 'none' && item.doneAt > 0;
+}
+
+// Says who else sees this item, such as "Shared with ann, as part of House".
+function sharedNote(item) {
+  const shared = pathUp(item).find((part) => part.people.length > 0);
+  if (!shared) {
+    return '';
+  }
+  const who = isMine(shared)
+    ? 'Shared with ' + shared.people.map((person) => person.name).join(', ')
+    : 'Shared by ' + shared.owner;
+  return who + (shared === item ? '' : ', as part of ' + shared.title);
+}
+
+// Draws the lists in Home, each with a line such as "3 to do, from ann".
+function renderLists(tree) {
   // Redrawing replaces the buttons, so the keyboard focus has to be put back.
   const focusedId = document.activeElement ? document.activeElement.dataset.list : '';
   $('list-buttons').replaceChildren();
-  for (const list of shownLists()) {
-    const button = makeButton(list.title, () => showList(list.id));
-    button.dataset.list = list.id;
-    if (list.id === state.current) {
+  for (const list of tree.get(state.home) || []) {
+    addListRow(list, 0, tree);
+  }
+  // Mark the open item, or the nearest one above it that has a button.
+  for (const item of pathUp(findShown(state.current))) {
+    const button = listButton(item.id);
+    if (button) {
       button.setAttribute('aria-current', 'true');
+      break;
     }
-    const small = document.createElement('small');
-    small.textContent = listDetails(list);
-    button.append(small);
-    const row = document.createElement('li');
-    row.append(button);
-    $('list-buttons').append(row);
-    if (list.id === focusedId) {
-      button.focus({ preventScroll: true });
-    }
+  }
+  if (focusedId && listButton(focusedId)) {
+    listButton(focusedId).focus({ preventScroll: true });
   }
   $('find-list').textContent = 'Find a list' + (waiting > 0 ? ' (' + waiting + ' new)' : '');
 }
 
-function listDetails(list) {
-  const openItems = itemsIn(list.id).filter((item) => !item.doneAt);
-  const count = openItems.length > 0 ? openItems.length + ' to do' : 'Nothing to do';
-  if (!isMine(list)) {
+// Adds the row for one list. If it is unfolded, the lists inside it get a row too.
+function addListRow(list, depth, tree) {
+  const lists = (tree.get(list.id) || []).filter((item) => tree.has(item.id) && !isDone(item));
+  const button = makeButton(list.title, () => showItem(list.id));
+  button.dataset.list = list.id;
+  const small = document.createElement('small');
+  small.textContent = listDetails(list, tree);
+  button.append(small);
+
+  const row = document.createElement('li');
+  row.dataset.id = list.id;
+  row.style.paddingLeft = indent(depth);
+  row.append(button);
+  if (lists.length > 0) {
+    row.append(makeFoldButton(list));
+  }
+  if (arranging) {
+    row.append(makeHandle(list));
+  }
+  $('list-buttons').append(row);
+  if (state.unfolded[list.id]) {
+    for (const inner of lists) {
+      addListRow(inner, depth + 1, tree);
+    }
+  }
+}
+
+function listButton(id) {
+  return document.querySelector('#list-buttons [data-list="' + id + '"]');
+}
+
+function listDetails(list, tree) {
+  const count = describeInside(list.id, tree);
+  if (isSharedWithMe(list)) {
     return count + ', from ' + list.owner;
   }
   return count + (list.people.length > 0 ? ', shared' : '');
+}
+
+function describeInside(id, tree) {
+  const toDo = countToDo(id, tree);
+  if (toDo > 0) {
+    return toDo + ' to do';
+  }
+  const dots = (tree.get(id) || []).filter((item) => item.whenDone === 'none').length;
+  return dots > 0 ? dots + ' inside' : 'Nothing to do';
+}
+
+// Counts the checkboxes that are still open, at every level. What is inside a
+// finished item doesn't count.
+function countToDo(id, tree) {
+  let count = 0;
+  for (const item of tree.get(id) || []) {
+    if (!isDone(item)) {
+      count += countToDo(item.id, tree) + (item.whenDone === 'none' ? 0 : 1);
+    }
+  }
+  return count;
+}
+
+// How far to move a row to the right. A phone has no room for more than six steps.
+function indent(depth) {
+  return Math.min(depth, 6) * 1.25 + 'rem';
 }
 
 function makeButton(text, whenClicked) {
@@ -585,7 +756,7 @@ function renderShareForm(list) {
   const code = document.createElement('strong');
   code.textContent = list.code;
   $('share-code').replaceChildren('Code: ', code);
-  $('leave-list').hidden = mine;
+  $('leave-list').hidden = !isSharedWithMe(list);
 
   $('share-people').replaceChildren();
   if (!mine) {
@@ -614,7 +785,7 @@ function renderFoundLists() {
   }
   for (const found of foundLists) {
     const button = found.added
-      ? makeButton('Open', () => showList(found.id))
+      ? makeButton('Open', () => showItem(found.id))
       : makeButton('Add', () => addFoundList(found.id));
     button.setAttribute('aria-label', button.textContent + ' ' + found.name);
     const owner = found.owner === state.user ? 'Yours' : 'From ' + found.owner;
@@ -632,86 +803,109 @@ function savedText() {
   return hasUnsent() ? 'Saving\u2026' : 'Saved. Signed in as ' + state.user;
 }
 
-// Makes the page elements for one to-do: checkbox, text and delete button.
-function makeRow(item) {
-  const row = document.createElement('li');
-  row.dataset.id = item.id;
-  row.className = item.doneAt ? 'done' : '';
-
-  const checkArea = document.createElement('label');
-  checkArea.className = 'check';
-  const box = document.createElement('input');
-  box.type = 'checkbox';
-  box.checked = item.doneAt > 0;
-  box.setAttribute('aria-label', item.title);
-  box.addEventListener('change', () => toggleItem(item.id));
-  checkArea.append(box);
-
-  const remove = document.createElement('button');
-  remove.type = 'button';
-  remove.className = 'remove';
-  remove.textContent = '\u00d7';
-  remove.title = 'Delete';
-  remove.setAttribute('aria-label', 'Delete: ' + item.title);
-  remove.addEventListener('click', () => deleteItem(item.id));
-
-  const text = item.id === editingId ? makeEditBox(item) : makeTextButton(item);
-  row.append(checkArea, text, remove);
-  return row;
-}
-
-function makeTextButton(item) {
-  const button = document.createElement('button');
-  button.type = 'button';
-  button.className = 'text';
-  button.textContent = item.title;
-  button.title = 'Edit';
-  button.setAttribute('aria-label', 'Edit: ' + item.title);
-  button.addEventListener('click', () => startEdit(item.id));
-  return button;
-}
-
-function makeEditBox(item) {
-  const box = document.createElement('input');
-  box.type = 'text';
-  box.className = 'edit';
-  box.value = item.title;
-  box.maxLength = 500;
-  box.enterKeyHint = 'done';
-  box.setAttribute('aria-label', 'Edit to-do');
-  box.addEventListener('keydown', (event) => {
-    if (event.isComposing) {
-      return; // Enter is choosing a character, as in Japanese typing
-    }
-    if (event.key === 'Enter') {
-      // Without this, the same key press also lands on the text button, which gets
-      // the focus next, and that opens the edit box again.
-      event.preventDefault();
-      finishEdit(box.value, true);
-    } else if (event.key === 'Escape') {
-      finishEdit('', true);
-    }
-  });
-  box.addEventListener('blur', () => finishEdit(box.value, false));
-  return box;
-}
-
-// Redrawing replaces the elements, so the keyboard focus has to be put back.
-// `part` is a CSS class used in makeRow.
-function focusRow(id, part) {
-  for (const row of document.querySelectorAll('li')) {
-    if (row.dataset.id === id) {
-      const element = row.querySelector(part);
-      if (element) {
-        element.focus({ preventScroll: part !== '.edit' });
-      }
+// Adds a row for each of these items. Below an unfolded one come the items inside
+// it, a little to the right, and so on.
+function addRows(list, items, depth, tree) {
+  for (const item of items) {
+    list.append(makeRow(item, depth, tree));
+    if (state.unfolded[item.id]) {
+      const inside = tree.get(item.id) || [];
+      addRows(list, inside.filter((inner) => !isDone(inner)), depth + 1, tree);
+      addRows(list, inside.filter(isDone), depth + 1, tree);
     }
   }
 }
 
-// ---- Changing lists ----
+// Makes the page elements for one item: a checkbox, dot or arrow, the text, and
+// then a button to delete it, or a handle to move it.
+function makeRow(item, depth, tree) {
+  const row = document.createElement('li');
+  row.dataset.id = item.id;
+  row.className = isDone(item) ? 'done' : '';
+  row.style.paddingLeft = indent(depth);
 
-function showList(id) {
+  const hasInside = tree.has(item.id);
+  if (item.whenDone !== 'none') {
+    row.append(makeCheckbox(item));
+  } else if (hasInside) {
+    row.append(makeFoldButton(item));
+  } else {
+    const dot = document.createElement('span');
+    dot.className = 'dot';
+    row.append(dot);
+  }
+
+  const text = makeButton(item.title, () => showItem(item.id));
+  text.className = 'text';
+  row.append(text);
+
+  if (hasInside) {
+    const count = document.createElement('span');
+    count.className = 'inside-count';
+    count.textContent = countToDo(item.id, tree) || tree.get(item.id).length;
+    count.title = describeInside(item.id, tree);
+    row.append(count);
+    if (item.whenDone !== 'none') {
+      row.append(makeFoldButton(item)); // its usual place has the checkbox
+    }
+  }
+  if (arranging) {
+    row.append(makeHandle(item));
+  } else if (mayDelete(item)) {
+    const remove = makeButton('\u00d7', () => deleteItem(item.id));
+    remove.className = 'remove';
+    remove.title = 'Delete';
+    remove.setAttribute('aria-label', 'Delete: ' + item.title);
+    row.append(remove);
+  }
+  return row;
+}
+
+function makeCheckbox(item) {
+  const area = document.createElement('label');
+  area.className = 'check';
+  const box = document.createElement('input');
+  box.type = 'checkbox';
+  box.checked = isDone(item);
+  box.setAttribute('aria-label', item.title);
+  box.addEventListener('change', () => toggleItem(item.id));
+  area.append(box);
+  return area;
+}
+
+function makeFoldButton(item) {
+  const button = makeButton('', (event) => foldOrUnfold(item.id, event.target.closest('ul')));
+  button.className = 'fold'; // style.css draws the arrow
+  button.setAttribute('aria-expanded', Boolean(state.unfolded[item.id]));
+  button.setAttribute('aria-label', 'Inside ' + item.title);
+  return button;
+}
+
+// Redrawing replaces the elements, so the keyboard focus has to be put back.
+// `area` is the part of the page to look in, and `part` a CSS class of makeRow.
+function focusRow(area, id, part) {
+  for (const row of area.querySelectorAll('li')) {
+    const element = row.dataset.id === id ? row.querySelector(part) : null;
+    if (element) {
+      element.focus({ preventScroll: true });
+    }
+  }
+}
+
+// ---- Opening and editing an item ----
+
+function foldOrUnfold(id, list) {
+  if (state.unfolded[id]) {
+    delete state.unfolded[id];
+  } else {
+    state.unfolded[id] = true;
+  }
+  saveState();
+  render();
+  focusRow(list, id, '.fold');
+}
+
+function showItem(id) {
   state.current = id;
   checkCurrent(); // in case it has gone meanwhile
   panel = '';
@@ -720,12 +914,23 @@ function showList(id) {
   saveState();
   render();
   window.scrollTo(0, 0);
-  // Only one of these two is on the screen, and focusing a hidden one does nothing.
-  $('all-lists').focus({ preventScroll: true });
+  // Focusing something that isn't on the screen does nothing.
   focusCurrentList();
+  $('go-up').focus({ preventScroll: true });
 }
 
-// Shows all lists. Only phones have the button for this, see style.css.
+// Opens what the open item is inside. For a list, that is the screen with all
+// lists, which only phones have, see style.css.
+function goUp() {
+  const open = findShown(state.current);
+  const above = open ? findShown(open.parent) : undefined;
+  if (above) {
+    showItem(above.id);
+  } else {
+    chooseList();
+  }
+}
+
 function chooseList() {
   choosingList = true;
   render();
@@ -747,29 +952,74 @@ function currentListButton() {
 
 // There can be more lists than fit on the screen.
 function scrollToCurrentList() {
-  currentListButton().scrollIntoView({ block: 'nearest' });
+  const button = currentListButton();
+  if (button) {
+    button.scrollIntoView({ block: 'nearest' });
+  }
 }
 
-// Opens the form for the list with this id, or for a new list if it is ''.
-function openListForm(id) {
-  const list = findList(id);
-  openPanel('list', id);
-  $('list-form-title').textContent = list ? 'Edit list' : 'New list';
-  $('list-name').value = list ? list.title : '';
-  $('rule-remove').checked = Boolean(list && list.newItems === 'delete');
-  $('rule-keep').checked = !$('rule-remove').checked;
-  $('save-list').textContent = list ? 'Save' : 'Create list';
-  const shared = Boolean(list && list.people.length > 0);
-  $('delete-list').hidden = !list || shared || isLastOwnList(list);
-  $('delete-note').hidden = !shared;
+// Opens the form for the item with this id, or for a new list if it is ''.
+function openEditForm(id) {
+  const item = findShown(id);
+  openPanel('edit', id);
+  $('edit-title').textContent = item ? 'Edit' : 'New list';
+  $('item-name').value = item ? item.title : '';
+  $('when-done').value = item ? item.whenDone : 'none';
+  $('new-items').value = item ? item.newItems : 'done';
+  // To-dos with nothing inside have no use for the rule for new items.
+  $('new-items-field').hidden = Boolean(item) && item.whenDone !== 'none' && itemsIn(id).length === 0;
+  $('save-item').textContent = item ? 'Save' : 'Create list';
+  $('delete-item').hidden = !item || !mayDelete(item);
+  $('delete-note').hidden = !item || item.people.length === 0;
+  fillPlaces(item);
+  placeChanged();
   render();
-  $('list-name').focus();
+  $('item-name').focus();
+}
+
+// Fills the menu with everything this item may go inside.
+function fillPlaces(item) {
+  const tree = buildTree();
+  const home = findItem(state.home);
+  $('place').replaceChildren();
+  const addPlace = (place, title, depth) => {
+    const isNow = item && item.parent === place.id;
+    if (isNow || !item || mayMove(item, place)) {
+      const option = document.createElement('option');
+      option.value = place.id;
+      option.textContent = '\u00a0\u00a0'.repeat(depth) + title; // spaces that stay
+      $('place').append(option);
+    }
+    // To-dos with nothing inside would make the menu very long.
+    for (const inner of tree.get(place.id) || []) {
+      if (inner.whenDone === 'none' || tree.has(inner.id)) {
+        addPlace(inner, inner.title, depth + 1);
+      }
+    }
+  };
+  if (home) {
+    addPlace(home, 'All lists', 0);
+  }
+  $('place').value = item ? item.parent : state.home;
+}
+
+// Lists directly in Home have no checkbox. And it should be clear who will see an
+// item before it moves.
+function placeChanged() {
+  const item = findShown(panelItemId);
+  const place = findItem($('place').value);
+  $('when-done-field').hidden = !item || !place || place.id === state.home;
+  const others = place ? othersOn(place) : [];
+  const moves = !item || item.parent !== $('place').value;
+  $('place-note').textContent = moves && others.length > 0
+    ? 'This place is shared, so these people will see it: ' + others.join(', ')
+    : '';
 }
 
 // Which form shows is decided in render, from `panel`.
-function openPanel(name, listId) {
+function openPanel(name, itemId) {
   panel = name;
-  panelListId = listId;
+  panelItemId = itemId;
   choosingList = false;
   showProblem('');
 }
@@ -780,63 +1030,59 @@ function closePanel() {
   render();
 }
 
-function saveListForm() {
-  const name = $('list-name').value.trim();
-  if (!name) {
-    $('list-name').value = ''; // spaces only
-    $('list-name').focus();
+function saveEditForm() {
+  const title = $('item-name').value.trim();
+  if (!title) {
+    $('item-name').value = ''; // spaces only
+    $('item-name').focus();
     return;
   }
-  const rule = $('rule-remove').checked ? 'delete' : 'done';
-  const list = findList(panelListId);
-  if (list) {
-    if (list.title !== name) {
-      change(list, { title: name });
-    }
-    if (list.newItems !== rule) {
-      setRule(list, rule);
-    }
-  } else if (!panelListId) {
-    const added = newItem(state.home, name, 'none', rule);
+  const item = findShown(panelItemId);
+  const place = findItem($('place').value);
+  if (item) {
+    saveItem(item, title, place);
+  } else if (!panelItemId && place) {
+    const added = newItem(place.id, title, 'none', $('new-items').value);
     state.items.push(added);
     state.current = added.id;
   }
-  // Otherwise another device deleted the list while the form was open.
+  // Otherwise another device deleted the item while the form was open.
   panel = '';
   dataChanged();
   scrollToCurrentList();
   $('new-item').focus();
 }
 
-// The rule for new items is the list's. The items it already has each have their
-// own, and follow along.
-function setRule(list, rule) {
-  change(list, { newItems: rule });
-  for (const item of itemsIn(list.id)) {
-    if (item.whenDone !== 'none') {
-      change(item, { whenDone: rule });
+function saveItem(item, title, place) {
+  const fields = { title: title, whenDone: $('when-done').value };
+  const moves = place && place.id !== item.parent && mayMove(item, place);
+  if (moves) {
+    Object.assign(fields, fieldsForMove(item, place.id, topOf(place.id)));
+  }
+  if ($('new-items').value !== item.newItems) {
+    setNewItems(item, $('new-items').value);
+  }
+  for (const name in fields) {
+    if (fields[name] === item[name]) {
+      delete fields[name]; // send only what is different
     }
+  }
+  const step = undoStep(item, fields);
+  change(item, fields);
+  if (moves) {
+    offerUndo('Moved ' + title, [step], '');
   }
 }
 
-function deleteList(id) {
-  const list = findList(id);
-  if (!list || list.people.length > 0 || isLastOwnList(list)) {
-    closePanel(); // it changed on another device while the form was open
-    return;
+// Changes what new items inside this one start with. The items that are there and
+// still have the old setting follow along, but lists keep their own.
+function setNewItems(item, setting) {
+  for (const inside of itemsIn(item.id)) {
+    if (inside.whenDone === item.newItems && !isList(inside)) {
+      change(inside, { whenDone: setting });
+    }
   }
-  // Only the list is marked as deleted. What is inside it goes along, and comes
-  // back with it.
-  const gone = { deleted: true };
-  const steps = [undoStep(list, gone)];
-  for (const item of itemsIn(id)) {
-    steps.push(undoStep(item, {}));
-  }
-  change(list, gone);
-  checkCurrent();
-  panel = '';
-  dataChanged();
-  offerUndo('Deleted ' + list.title, steps);
+  change(item, { newItems: setting });
 }
 
 // ---- Sharing lists ----
@@ -857,16 +1103,16 @@ function openShareForm() {
 }
 
 async function sharePerson() {
-  const id = panelListId;
+  const id = panelItemId;
   const name = $('share-name').value.trim();
   if (!name) {
     $('share-name').focus();
     return;
   }
-  if (isUnsent(findList(id))) {
+  if (isUnsent(findShown(id))) {
     await sync(); // a new list has to reach the server first
   }
-  const list = findList(id);
+  const list = findShown(id);
   if (!list || isUnsent(list)) {
     showProblem('not_saved');
     return;
@@ -882,7 +1128,7 @@ function removePerson(listId, name) {
 
 // The list goes away when the sync finds that it isn't ours any more.
 async function leaveList() {
-  if (await askAndSync('unshare', { list: panelListId, name: state.user })) {
+  if (await askAndSync('unshare', { list: panelItemId, name: state.user })) {
     closePanel();
   }
 }
@@ -924,68 +1170,196 @@ function toggleItem(id) {
     return;
   }
   if (item.whenDone === 'delete' && !item.doneAt) {
+    const unfinished = countToDo(id, buildTree());
+    const question = 'This also removes what is inside, with ' + unfinished + ' still to do. Remove it all?';
+    if (unfinished > 0 && !window.confirm(question)) {
+      render(); // takes the check mark off again
+      return;
+    }
     changeAll('Checked off', [item], { doneAt: Date.now(), deleted: true });
     return;
   }
   change(item, { doneAt: item.doneAt ? 0 : Date.now() });
+  if (item.doneAt) {
+    delete state.unfolded[id]; // fold it shut
+  }
   dataChanged();
-  focusRow(id, '.check input');
-}
-
-function startEdit(id) {
-  editingId = id;
-  render();
-  focusRow(id, '.edit');
-}
-
-// An empty text keeps the old one.
-function finishEdit(newText, keepFocus) {
-  if (!editingId) {
-    return; // redrawing the list also causes a blur event
-  }
-  const id = editingId;
-  editingId = '';
-  const item = findItem(id);
-  const trimmed = newText.trim();
-  if (item && trimmed && trimmed !== item.title) {
-    change(item, { title: trimmed });
-    saveState();
-    syncSoon();
-  }
-  if (keepFocus) {
-    render();
-    focusRow(id, '.text');
-  } else {
-    // Wait a moment, so that a tap on another button still lands on that button.
-    setTimeout(() => {
-      if (!editingId) {
-        render();
-      }
-    }, 200);
-  }
+  focusRow($('app'), id, '.check input');
 }
 
 function deleteItem(id) {
-  const item = findItem(id);
-  if (item) {
-    changeAll('Deleted', [item], { deleted: true });
+  const item = findShown(id);
+  if (!item || !mayDelete(item)) {
+    closePanel(); // it changed on another device while the form was open
+    return;
   }
+  const wasOpen = state.current === id;
+  if (wasOpen) {
+    state.current = item.parent;
+  }
+  panel = '';
+  changeAll('Deleted', [item], { deleted: true });
+  undoShow = wasOpen ? id : '';
 }
 
-// The checked items on the list that is showing.
+// The checked items directly inside the open one.
 function doneItems() {
-  return itemsIn(state.current).filter((item) => item.doneAt);
+  return itemsIn(state.current).filter(isDone);
 }
 
 // Changes some items in the same way, and offers Undo. `verb` is what the Undo bar
 // says happened, such as 'Deleted'.
 function changeAll(verb, items, fields) {
   const steps = items.map((item) => undoStep(item, fields));
+  if (fields.deleted) {
+    // Only the items themselves are marked as deleted. What is inside goes along
+    // and comes back with them, so Undo needs copies of that too.
+    const tree = buildTree();
+    for (const item of items) {
+      for (const inside of branchOf(item.id, tree)) {
+        steps.push(undoStep(inside, {}));
+      }
+    }
+  }
   for (const item of items) {
     change(item, fields);
   }
+  checkCurrent();
   dataChanged();
-  offerUndo(verb + ' ' + (items.length === 1 ? items[0].title : items.length + ' items'), steps);
+  offerUndo(verb + ' ' + (items.length === 1 ? items[0].title : items.length + ' items'), steps, '');
+}
+
+// ---- Moving items ----
+
+// What changes about an item when it goes somewhere else. Right inside Home it
+// becomes a list, which can't be checked off.
+function fieldsForMove(item, parent, position) {
+  const fields = { parent: parent, position: position };
+  if (parent === state.home && item.parent !== state.home) {
+    fields.whenDone = 'none';
+    fields.doneAt = 0;
+  }
+  return fields;
+}
+
+// Puts an item just above or below another one.
+function placeNextTo(id, otherId, below) {
+  const item = findShown(id);
+  const other = findShown(otherId);
+  if (!item || !other || pathUp(other).includes(item)) {
+    return;
+  }
+  // Right below an unfolded item is the first place inside it.
+  let parent = other.parent;
+  if (below && state.unfolded[otherId] && itemsIn(otherId).length > 0) {
+    parent = otherId;
+  }
+  if (parent !== item.parent && !mayMove(item, findItem(parent))) {
+    showProblem('cannot_move');
+    return;
+  }
+  const inside = itemsIn(parent).filter((sibling) => sibling !== item);
+  let index = inside.indexOf(other); // -1 if we are going inside it
+  if (below) {
+    index++;
+  }
+  // Positions are fractions, so there is always room between two of them.
+  let position = topOf(parent);
+  if (index > 0) {
+    const above = inside[index - 1].position;
+    position = index < inside.length ? (above + inside[index].position) / 2 : above + 1;
+  }
+
+  const fields = fieldsForMove(item, parent, position);
+  const step = undoStep(item, fields);
+  const moved = parent !== item.parent;
+  change(item, fields);
+  dataChanged();
+  if (moved) {
+    const others = othersOn(item);
+    const seen = others.length > 0 ? '. Seen by ' + others.join(', ') : '';
+    offerUndo('Moved ' + item.title + seen, [step], '');
+  }
+}
+
+// A handle works with a finger, a mouse, and the arrow keys. "Pointer" events are
+// the browser's name for finger, pen and mouse together.
+function makeHandle(item) {
+  const handle = makeButton('\u2261', () => {});
+  handle.className = 'handle';
+  handle.setAttribute('aria-label', 'Move ' + item.title + ' with the up and down keys');
+  handle.addEventListener('pointerdown', (event) => startDrag(event, item.id));
+  handle.addEventListener('pointermove', moveDrag);
+  handle.addEventListener('pointerup', () => endDrag(true));
+  handle.addEventListener('pointercancel', () => endDrag(false));
+  handle.addEventListener('keydown', (event) => {
+    if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
+      event.preventDefault(); // don't scroll the page
+      moveOneRow(item.id, event.target.closest('ul'), event.key === 'ArrowDown');
+    }
+  });
+  return handle;
+}
+
+function startDrag(event, id) {
+  const row = event.target.closest('li'); // the row that the handle is in
+  event.target.setPointerCapture(event.pointerId); // send all moves to the handle
+  row.classList.add('dragged');
+  drag = { id: id, list: row.parentElement, over: null, below: false };
+}
+
+// Marks where the row would land.
+function moveDrag(event) {
+  if (!drag) {
+    return;
+  }
+  if (event.clientY < 60 || event.clientY > window.innerHeight - 60) {
+    window.scrollBy(0, event.clientY < 60 ? -12 : 12);
+  }
+  if (drag.over) {
+    drag.over.classList.remove('drop-above', 'drop-below');
+    drag.over = null;
+  }
+  const under = document.elementFromPoint(event.clientX, event.clientY);
+  const row = under ? under.closest('li') : null;
+  if (row && row.parentElement === drag.list && row.dataset.id !== drag.id) {
+    const box = row.getBoundingClientRect();
+    drag.over = row;
+    drag.below = event.clientY > box.top + box.height / 2;
+    row.classList.add(drag.below ? 'drop-below' : 'drop-above');
+  }
+}
+
+function endDrag(drop) {
+  if (!drag) {
+    return;
+  }
+  const { id, over, below } = drag; // takes these three fields out of the object
+  drag = null;
+  if (drop && over) {
+    placeNextTo(id, over.dataset.id, below);
+  }
+  render();
+}
+
+function moveOneRow(id, list, down) {
+  const rows = [...list.children]; // makes an array, which has findIndex
+  const index = rows.findIndex((row) => row.dataset.id === id);
+  let other = rows[index - 1];
+  if (down) {
+    // Skip the rows of what is inside this item, because they move along.
+    const isOutside = (row) => !pathUp(findItem(row.dataset.id)).includes(findItem(id));
+    other = rows.slice(index).find(isOutside);
+  }
+  if (other) {
+    placeNextTo(id, other.dataset.id, down);
+    focusRow(list, id, '.handle');
+  }
+}
+
+function toggleArranging() {
+  arranging = !arranging;
+  render();
 }
 
 // ---- Undo ----
@@ -1001,8 +1375,10 @@ function undoStep(item, fields) {
   return { copy: copyOf(item), back: back };
 }
 
-function offerUndo(text, steps) {
+// `show` is the id of an item to open again after Undo, or ''.
+function offerUndo(text, steps, show) {
   undoSteps = steps;
+  undoShow = show;
   $('undo-text').textContent = text;
   $('undo-bar').hidden = false;
   clearTimeout(undoTimer);
@@ -1020,15 +1396,15 @@ function undo() {
   for (const step of undoSteps) {
     let item = findItem(step.copy.id);
     if (!item) {
+      // The copy's `unsent` goes out once more. The server refuses changes to what
+      // is inside something deleted, so it may not have taken them the first time.
       item = step.copy;
-      item.unsent = {}; // or it wouldn't have been forgotten
       state.items.push(item);
     }
     change(item, step.back);
   }
-  const first = undoSteps[0].copy;
-  if (first.parent === state.home) {
-    state.current = first.id; // it was a list
+  if (undoShow) {
+    state.current = undoShow;
   }
   hideUndo();
   dataChanged();
@@ -1126,6 +1502,7 @@ async function signOut() {
   }
   hideUndo();
   panel = '';
+  arranging = false;
   choosingList = false;
   waiting = 0;
   state = emptyState(); // leave no copy of the lists in this browser
@@ -1140,9 +1517,11 @@ async function signOut() {
 $('add-form').addEventListener('submit', (event) => {
   event.preventDefault(); // stop the browser from loading a new page
   const title = $('new-item').value.trim();
-  const list = findList(state.current);
-  if (title && list) {
-    state.items.push(newItem(list.id, title, list.newItems, 'done'));
+  const open = findShown(state.current);
+  if (title && open) {
+    // The rule for new items passes on to the next level, but dots stop here.
+    const next = open.newItems === 'none' ? 'done' : open.newItems;
+    state.items.push(newItem(open.id, title, open.newItems, next));
     dataChanged();
     $('new-item').value = '';
   }
@@ -1153,15 +1532,18 @@ $('clear-done').addEventListener('click', () => changeAll('Deleted', doneItems()
 $('uncheck-all').addEventListener('click', () => changeAll('Unchecked', doneItems(), { doneAt: 0 }));
 $('undo').addEventListener('click', undo);
 
-$('all-lists').addEventListener('click', chooseList);
-$('new-list').addEventListener('click', () => openListForm(''));
+$('go-up').addEventListener('click', goUp);
+$('new-list').addEventListener('click', () => openEditForm(''));
 $('find-list').addEventListener('click', openFindForm);
-$('edit-list').addEventListener('click', () => openListForm(state.current));
-$('cancel-list').addEventListener('click', closePanel);
-$('delete-list').addEventListener('click', () => deleteList(panelListId));
-$('list-form').addEventListener('submit', (event) => {
+$('arrange').addEventListener('click', toggleArranging);
+$('arrange-lists').addEventListener('click', toggleArranging);
+$('edit-item').addEventListener('click', () => openEditForm(state.current));
+$('cancel-edit').addEventListener('click', closePanel);
+$('delete-item').addEventListener('click', () => deleteItem(panelItemId));
+$('place').addEventListener('change', placeChanged);
+$('edit-form').addEventListener('submit', (event) => {
   event.preventDefault();
-  saveListForm();
+  saveEditForm();
 });
 
 $('share-list').addEventListener('click', openShareForm);
@@ -1199,18 +1581,19 @@ window.addEventListener('storage', (event) => {
   const oldUser = state.user;
   const oldCurrent = state.current;
   state = loadState();
-  if (findList(oldCurrent)) {
+  if (findShown(oldCurrent)) {
     state.current = oldCurrent; // each tab can show a different list
   }
   if (state.user !== oldUser) {
     needsSignIn = !state.user;
-    editingId = '';
+    arranging = false;
+    drag = null;
     panel = '';
     choosingList = false;
     waiting = 0;
     hideUndo();
   }
-  if (!editingId) {
+  if (!drag) {
     render();
   }
 });

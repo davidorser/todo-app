@@ -98,6 +98,8 @@ Edits to `data/users.txt` work at once, with no restart. [source/INSTALL.md](sou
 git pull --ff-only && docker compose up -d
 ```
 
+[QUICKSTART.md](QUICKSTART.md) has a script that also makes a backup first, and another one that makes a test copy with your own lists.
+
 `git pull` downloads what changed, and `docker compose up -d` rebuilds the app and replaces the container. If the new code doesn't compile, the old version keeps running. `data` and `.env` aren't in the repository, so an update doesn't touch them.
 
 Make code changes in another copy and push them to GitHub. Edits made in this folder can stop `git pull` from working.

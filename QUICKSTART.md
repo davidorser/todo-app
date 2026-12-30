@@ -1,110 +1,114 @@
-# Quick start: a separate copy on its own port
+# Quick start: test a new version, then update
 
-This sets up a fresh copy of the app in its own folder, for trying things out. It has its own people and lists, so it doesn't touch any other copy on the same server. It uses plain HTTP, so keep it on your home network.
+Two jobs for a server that already runs the app, each with a script:
 
-You need a Linux server with git, Docker and Docker Compose. If `docker` answers "permission denied", put `sudo` in front of each `docker` command. [DOCKER.md](DOCKER.md) has the full guide, including updates and HTTPS.
+1. **[Make a test copy](#make-a-test-copy)** of the app with your real lists, on its own port. Try a new version there first.
+2. **[Update the live app](#update-the-live-app)**, with a backup made just before.
 
-The examples use the folder `todo-test` and port 8091. Change them as you like.
+To install the app for the first time, use [DOCKER.md](DOCKER.md).
 
-## With the script
-
-[todo-copy.sh](todo-copy.sh) does all the steps below. It makes each copy next to itself, so put it in the folder that should hold your copies. For `/opt/docker`:
+The examples assume that the live app is in `/opt/docker/todo`. The scripts work from the folder that holds your copies, so start there, as yourself and without `sudo`:
 
 ```
-sudo curl -fsSL -o /opt/docker/todo-copy.sh https://raw.githubusercontent.com/davidorser/todo-app/main/todo-copy.sh
-sudo chmod 755 /opt/docker/todo-copy.sh
 cd /opt/docker
 ```
 
-Then run it as yourself, without `sudo`:
-
-| Job | Command |
-|---|---|
-| Make a copy | `./todo-copy.sh new todo-test 8091` |
-| Make a copy of another branch | `./todo-copy.sh new todo-test 8091 branch-name` |
-| Back up a copy | `./todo-copy.sh backup todo-test` |
-
-`new` ends by showing the address, your name and a setup code. It stops without changing anything if the folder, the name or the port is already in use. `backup` works for any copy next to the script, including one you set up by hand.
-
-## By hand
-
-**1. Check that the port is free.** This should print only a heading line:
+The scripts come with the app, in its own folder. If yours is older and doesn't have them yet, download them once and use `bash /tmp/todo-copy.sh` and `bash /tmp/todo-update.sh` in the commands below:
 
 ```
-ss -ltn 'sport = :8091'
+curl -fsSL -o /tmp/todo-copy.sh https://raw.githubusercontent.com/davidorser/todo-app/main/todo-copy.sh
+curl -fsSL -o /tmp/todo-update.sh https://raw.githubusercontent.com/davidorser/todo-app/main/todo-update.sh
 ```
 
-**2. Download the app** into a new folder:
+## Make a test copy
 
 ```
-git clone https://github.com/davidorser/todo-app.git ~/todo-test
-cd ~/todo-test
+todo/todo-copy.sh todo todo-test 8091
 ```
 
-Docker Compose names each copy after its folder, without the path. Two folders with the same name count as one copy, even in different places, so give each its own name.
+This makes `/opt/docker/todo-test` from the newest version, with a copy of the database and `users.txt` from `todo`. It ends by showing the address. Sign in there with your usual name and password.
 
-To try another branch, add `-b` and its name. Use the plain repository address, because git can't clone a `/tree/...` web link:
-
-```
-git clone -b branch-name https://github.com/davidorser/todo-app.git ~/todo-test
-```
-
-**3. Make the data folder and the settings file.**
+To test a branch that isn't merged yet, add its name:
 
 ```
-mkdir -m 700 data
+todo/todo-copy.sh todo todo-test 8091 branch-name
+```
+
+- **The live app keeps running,** and its files stay as they are. After this, changes in one copy don't show up in the other.
+- **Nothing is overwritten.** The script stops if the folder, the name or the port is already in use.
+- **The test copy uses plain HTTP,** even if the live app is behind an HTTPS proxy. It holds your real lists, so use it only on your home network and keep its port closed on your router.
+- **Two copies at one address share a sign-in.** Browsers ignore the port for this, so signing in to one can sign you out of the other. A private window avoids that.
+
+**Remove it** when you are done, or before you make a new one. This deletes the test copy with everything in it, so check the name first:
+
+```
+cd /opt/docker/todo-test && docker compose down
+cd /opt/docker && sudo rm -rf todo-test
+```
+
+### By hand
+
+Pick a name and port that are free. `docker compose ls --all` and `ss -ltn` show what is in use.
+
+```
+cd /opt/docker
+sudo install -d -o "$(id -u)" -g "$(id -g)" todo-test
+git clone https://github.com/davidorser/todo-app.git todo-test
+mkdir -m 700 todo-test/data
+
+cd /opt/docker/todo
+docker compose exec todo /app/todo backup for-test.sqlite3
+mv data/for-test.sqlite3 ../todo-test/data/todo.sqlite3
+cp -p data/users.txt ../todo-test/data/
+
+cd /opt/docker/todo-test
 echo "TODO_USER=$(id -u):$(id -g)" > .env
 echo "TODO_PORT=8091" >> .env
-```
-
-**4. Build and start it.**
-
-```
 docker compose up -d
 docker compose logs
 ```
 
-The log should say `Running on port 8080`. That is the port inside the container. From outside it is 8091.
+For another branch, put `-b branch-name` after `git clone`. Don't copy the live app's `.env`. If that one is behind a proxy, both copies would answer to the same name.
 
-**5. Add yourself.** Run `nano data/users.txt` and add a line with your name and a setup code you make up:
-
-```
-sam  maple-river-4827
-```
-
-**6. Open it.** Go to `http://your-server:8091/` and press **First time here?**
-
-Nothing is encrypted without HTTPS, so keep the port closed on your router and choose a password you use nowhere else.
-
-If you use two copies at the same address with different ports, signing in to one signs you out of the other. Browsers keep one sign-in cookie for the whole address and ignore the port. A private window avoids that.
-
-## Back up and restore
-
-Run these in the copy's folder. The backup is safe while the app is running, and each one needs a new file name:
+## Update the live app
 
 ```
-docker compose exec todo /app/todo backup my-backup.sqlite3
+todo/todo-update.sh todo
 ```
 
-The file lands in the `data` folder. It holds the lists and accounts but not `data/users.txt`, so copy that file too, and keep both on another machine as well.
+It does four things, and stops if one of them fails:
 
-To restore, which replaces the lists that are there now:
+1. **Backs up** the database and `users.txt` in `todo/data`, with the date and time in their names.
+2. **Downloads** the newest version with `git pull --ff-only`. If someone changed the code in that folder, git stops here and nothing changes.
+3. **Builds it.** If that fails, the app keeps running the version it had.
+4. **Restarts the app,** which takes a few seconds, and checks that it runs.
+
+Reload any page that is still open. The backups stay until you delete them. Copy one to another machine now and then, because a backup on the same drive won't survive that drive failing.
+
+### By hand
 
 ```
+cd /opt/docker/todo
+docker compose exec todo /app/todo backup before-update.sqlite3
+cp -p data/users.txt data/users-before-update.txt
+git pull --ff-only && docker compose up -d
+docker compose logs
+```
+
+Each backup needs a new file name. The log should end with `Running on port 8080`, which is the port inside the container.
+
+### Go back
+
+The script prints these lines with the right version and file name filled in. They put the old version and the backup in place, so every change made since the backup is lost.
+
+```
+cd /opt/docker/todo
+git switch --detach 1a2b3c4
 docker compose stop
-cp data/my-backup.sqlite3 data/todo.sqlite3
-docker compose start
+cp data/backup-20270115-093000.sqlite3 data/todo.sqlite3
+docker compose up -d
 ```
 
-## Remove a copy
+The app stays on that version. When you want the newest again, run `git switch main` and update as usual.
 
-This deletes the copy's lists for good. Check that you are in the right folder first.
-
-```
-cd ~/todo-test
-docker compose down
-cd ..
-rm -rf todo-test
-```
-
-If the copy is in a folder that belongs to root, such as `/opt/docker`, the last command needs `sudo` in front.
+If `docker` answers "permission denied", put `sudo` in front of each `docker` command. The scripts do that by themselves.

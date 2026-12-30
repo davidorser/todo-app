@@ -4,6 +4,34 @@ What changed in each version of the to-do app, newest first. Every change to the
 
 The number in brackets is the git commit where that version ends. The newest version has only a link to its pull request, which shows the commit once it is merged. [DOCKER.md](DOCKER.md#update-it) explains how to update, and how to go back to an older version.
 
+## Version 6: lists inside lists
+
+29 December 2026 (PR_LINK)
+
+**Added**
+
+- Any item can hold other items, as deep as you like. Tap an item to open it, then add things inside. The button above the title leads one level up.
+- An arrow next to an item with something inside unfolds it in place. Checking off an item folds it shut and leaves what is inside as it was.
+- A third choice for items: no checkbox, only a dot. It suits categories, names and recipe steps.
+- **Edit** works on every item. It sets the name, what checking it off does, what new items inside it start with, and what it is inside.
+- **Arrange** shows a handle on each row, to drag it to another place. The up and down keys work too. Moving something to another list can be undone.
+- Before you move something into a shared list with **Edit**, the form names the people who will see it. After dragging, the Undo bar does.
+- [QUICKSTART.md](QUICKSTART.md), with `todo-copy.sh` to make a test copy with your own lists, and `todo-update.sh` to back up and update the live app.
+
+**Changed**
+
+- Tapping an item's text opens it. Before, that edited the text, which is now under **Edit**.
+- Checking off an item that goes away when checked asks first if there are unfinished items inside.
+- A list's rule for checked items is now two settings. If you change what new items start with, the items that still have the old setting change too. Lists inside it keep theirs.
+
+**Fixed**
+
+- If you checked something off, quickly deleted its list and pressed Undo, the check mark could get lost.
+
+**Before you update**
+
+- Nothing to prepare. The database layout is the same as in version 5.
+
 ## Version 5: one structure for everything
 
 29 December 2026 ([PR 4](https://github.com/davidorser/todo-app/pull/4))
