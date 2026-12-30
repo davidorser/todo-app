@@ -9,6 +9,7 @@ One Go program serves a javascript web page, handles sign-in and keeps everyone'
 | Where | What it is |
 |---|---|
 | [DOCKER.md](DOCKER.md) | Install and update it with Docker. Start here. |
+| [QUICKSTART.md](QUICKSTART.md) | Set up a separate copy on its own port, by hand or with [todo-copy.sh](todo-copy.sh) |
 | [CHANGELOG.md](CHANGELOG.md) | What changed in each version |
 | [compose.yaml](compose.yaml) | How Docker runs it: port, folder and user |
 | [source](source) | The Go and JavaScript code, and the `Dockerfile` that packs it |
