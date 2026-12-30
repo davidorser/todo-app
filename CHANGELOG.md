@@ -4,9 +4,42 @@ What changed in each version of the to-do app, newest first. Every change to the
 
 The number in brackets is the git commit where that version ends. The newest version has only a link to its pull request, which shows the commit once it is merged. [DOCKER.md](DOCKER.md#update-it) explains how to update, and how to go back to an older version.
 
+## Version 12: colors, due dates, and sharing anything
+
+30 December 2026 ([PR 14](https://github.com/davidorser/todo-app/pull/14))
+
+**Added**
+
+- **Color and icon** in the settings of a list. Everyone who shares the list sees the same ones, and only its owner can change them.
+- **Due** in the settings of an item: a date, and a time if you like. It shows below the title, in red once it has passed.
+- **Subtitle** in the settings of an item, for a smaller second line. A list shows the subtitles of its items if you switch that on in its settings. Any item shows its own when you open it.
+- **Show password** on the sign-in page.
+- The sign-in page says that privacy is not guaranteed, and why.
+- An open item that can be checked off has its checkbox next to the title too.
+
+**Changed**
+
+- Anything can be shared, at any level: a list inside a list, or a single to-do. People get it with everything inside it, but nothing that it is inside.
+- If someone shares something with you, you can keep it inside any list of your own. Drag it there, or choose the place in its settings. Nobody else sees where you keep it. If that place is deleted, it goes back to your lists.
+- **Delete** and **Clear done** ask first. The question says how many items are inside, and who else will lose them. **Undo** still works afterwards.
+- An item that is shared by itself stays under **Done** when it is checked off, even if it is set to be deleted. To delete it, stop sharing it first.
+- **Import** from Google Keep keeps the color of each note, and the web addresses saved with it. It also stores labels, dates and the names of pictures out of sight, so that a later version can use them.
+- **Import** from Microsoft To Do reads due dates, such as the one in "Call mom - Due Tomorrow". A date that it can't read stays in the title.
+
+**Fixed**
+
+- If a list was shared with you, and then also something bigger with that list in it, the page kept saying that a list was waiting.
+- The help on the **Import** page has the right steps for a big list from Microsoft To Do.
+
+**Before you update**
+
+- The database has a new layout, with a place for colors and icons. The first start saves a copy of the old one in the `data` folder as `before-version-6-`, the date and time, then `.sqlite3`. The 6 counts database layouts, not versions of the app.
+- Older versions can't open the new layout. Going back means restoring that copy, and loses what was changed since.
+- Reload pages that are still open.
+
 ## Version 11: import from Google Keep
 
-30 December 2026 ([PR 13](https://github.com/davidorser/todo-app/pull/13))
+30 December 2026 (`da68704`, [PR 13](https://github.com/davidorser/todo-app/pull/13))
 
 **Added**
 

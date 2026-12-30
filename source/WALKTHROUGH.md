@@ -258,7 +258,7 @@ Items can go inside items inside items, up to 50 deep.
 
 **Recursion.** Functions that work on a whole branch call themselves for each child, just as in C. `addRows` draws a row for each item, then calls itself for what is inside an unfolded one, with `depth` one higher. `countToDo` and `branchOf` work the same way.
 
-**Going up** is a loop. `pathUp` follows `parent` until it reaches Home, or until a list that someone else shared with you, because where you keep that list is your own business. Most questions about permission are about that path. `isMine` for any item on it means that you may do anything with the first one.
+**Going up** is a loop. `pathUp` follows `parent` until it reaches Home, or until something that someone else shared with you, because where you keep that is your own business. `isWithin` goes on past that point, and is there to stop you from moving two lists into each other. Most questions about permission are about that path. `isMine` for any item on it means that you may do anything with the first one.
 
 **Checking something off** is decided by `whenDone`, which every item has:
 
@@ -270,7 +270,9 @@ Items can go inside items inside items, up to 50 deep.
 
 An item also has `newItems`, the `whenDone` that new items inside it start with. `toggleItem` in `app.js` does the rest.
 
-Some fields are there for later and nothing on the page uses them yet: `subtitle`, `showSubtitles`, `due` and `extra`.
+**Color and icon.** `color` is a word such as `red`, and `icon` is an emoji, which is ordinary text. `makeBadge` puts the word on the page as `data-color="red"`, and `style.css` has a rule for each: `[data-color="red"] { background: #d65a4f; }`. So the data says which color, and only the style sheet knows what it looks like. The choices in the settings are radio buttons, made by `makeChoices`. `chosen` finds the one that is on with `input[name="color"]:checked`, the same kind of pattern that CSS uses.
+
+**Due dates** are text, `2027-01-15` or `2027-01-15T17:30`, with no time zone. If something is due at 5:30 PM, then it is due at 5:30 PM wherever your phone is. Beware of `new Date('2027-01-15')`: JavaScript reads a date without a time as midnight in London, which in America is still the day before. `dueTime` adds a time to avoid that.
 
 A `note` is one long text, with `\n` for each new line as in C. HTML treats a line break like a space, so `style.css` has `white-space: pre-wrap` for the note, which means "show it as it is typed". The page puts the text there with `textContent`, never as HTML. Otherwise a note with `<script>` in it could run as a program in the browser of everyone on the list.
 
@@ -307,7 +309,7 @@ A mouse can drag any row. A finger needs the handles that **Arrange** shows, bec
 - **One variable holds the state.** `drag` is `null` when nothing is being dragged. A state machine on a robot would do the same with an `enum`. During a drag, `sync` doesn't redraw, because that would replace the row that is being dragged. `isBusy` checks this, and also whether someone is editing a title or pressing a button.
 - **Finding the place.** `markPlace` asks the browser which row is under the pointer. The top quarter of a row means above it, the bottom quarter means below it, and the middle means inside it. `placeItem` works out the new `parent` and `position`. Positions are fractions, so an item between 3 and 4 gets 3.5 and no other item has to change. Every number in JavaScript is a C `double`, so this could only run out after about 50 moves into the same gap.
 
-`mayMove` first checks two things: an item can't go inside itself, and only its owner can take something out of a shared list. The server checks both again, in `mayChange`.
+`mayMove` first checks two things: an item can't go inside itself, and only its owner can take something out of a shared list. Something that was shared with you can go anywhere among your own lists. The server checks all of this again, in `mayChange` and `placeShared`.
 
 ## Importing a list
 
@@ -331,6 +333,8 @@ JavaScript has no separate stack type. Any array can do it, with `push` and `pop
 Headings use the same code. `##` gets depth 2 and `###` gets 3, while ordinary lines start at 10. So a line is always inside the heading above it, and a new heading ends the one before.
 
 **Lists from Microsoft To Do** look different, so `readList` hands them to `readMicrosoftList`. It needs no stack, because a task has only one level of steps: it remembers the last task, and everything up to the next one belongs to it, either as a step or as part of its note. This is a small state machine. `task` and `inStep` say where in the text it is, and each line can change them.
+
+The due date is part of the title there, as in "Call mom - Due Tomorrow". `readDue` takes it off and puts it in the line's `more`, and `addImported` copies all the fields in `more` to the new item. `readDay` reads the other dates. JavaScript could do that by itself with `new Date('Fri, January 15')`, but it guesses: without a year, Chrome takes 2001. So `readDay` only takes what it knows, and `readDue` leaves everything else in the title, where you can see it. First it takes out `INVISIBLE` characters. Text that looks the same on the screen can have some of these in it, and then no pattern fits. If a pattern fails for no visible reason, look at the codes of the characters: `[...title].map((c) => c.codePointAt(0).toString(16))`.
 
 **Regular expressions** are patterns for text, written between slashes. In C you would compare one character after another. `readLine` uses this one to find a heading:
 
@@ -356,13 +360,15 @@ const count = bytes.getUint16(end + 10, true);
 
 This is like `*(uint16_t *)(bytes + end + 10)`. The `true` means that the lowest byte comes first, as on a PC. Reading outside the file is an error here and not a crash, and `unzip` uses that: if there is no last record, it runs off the start, and `readImportFiles` catches the error.
 
+**What the page can't show yet** isn't thrown away. `keepFields` puts the labels, dates and names of pictures in the item's `extra`, where a later version can find them. Colors and web addresses are used right away.
+
 **The files in it are compressed.** The browser has the code for that already. `pipeThrough` sends the bytes through a `DecompressionStream`, like `|` between two commands in a shell.
 
 **`map` and `filter`** come up in `readKeep`. `map` makes a new array by calling a function for each element, and `filter` makes one with only the elements for which the function gives something true. In Python, both together are `[f(x) for x in list if ok(x)]`.
 
 ## How the items are stored
 
-The database has three tables for this. `upgradeToVersion5` in `upgrades.go` makes them:
+The database has three tables for this. `upgradeToVersion5` in `upgrades.go` makes them, and `upgradeToVersion6` adds two columns:
 
 - **`items`** has one row for each item, as it is now.
 - **`shares`** has one row for each pair of a person and an item that is shared with them.
@@ -422,8 +428,12 @@ Most of these start with `pathUp`, which returns the way from an item up to its 
 **Who may do what.** `mayChange` in `items.go` and `unshare` in `sharing.go` hold the rules:
 
 - Everyone on a list can add, change, check off and delete what is on it, and share the list with more people.
-- Only its owner can rename the list, delete it or change its settings.
+- Only its owner can rename the list, delete it or change its settings, such as its color.
 - The owner can take anyone off. Others can take off the people they added, and themselves.
+
+**Sharing a part.** Any item can be shared, and nothing in `share` asks how deep it is. `canSee` looks at the way up from an item, so sharing House shows someone all that is in it, but sharing Paint, which is inside House, shows them nothing of House.
+
+**Where you keep it.** Something shared with you has two places: the real one, among its owner's items, and the one you gave it, in your row in `shares`. `newerItems` sends you the second. What if you keep David's Paint inside your list Chores, and Chores is deleted? Paint isn't deleted, but now there is no way to it. So for each of these, `leadsHome` walks up from the place where you keep it. If that doesn't end at your Home, the server says that it is in your Home. `for range 2 * maxDepth` repeats that many times without a counter, like `for (int i = 0; i < n; i++)` when you don't need `i`. The limit matters, because two lists that were moved into each other would go around forever.
 
 **Names and codes.** A list has three things that identify it:
 
@@ -458,7 +468,7 @@ The signal says only that something changed, and not what. `sync` already knows 
 
 ## Room to grow
 
-To give items a new detail, add a field to `item` in `items.go`, a column with a new step in `upgrades.go`, and a word in `itemColumns`, `scanItem` and `writeItem`. In `app.js`, add it to `blankItem`. Saving, syncing and the history then work by themselves, because they handle fields by name.
+To give items a new detail, add a field to `item` in `items.go`, a column with a new step in `upgrades.go`, and a word in `itemColumns`, `scanItem` and `writeItem`. In `app.js`, add it to `blankItem`. `color` and `icon` are the newest example. Browsers may still have items saved without the new field, so `loadState` fills it in: `item.color ??= ''` means "if it is missing, set it to this". Saving, syncing and the history then work by themselves, because they handle fields by name.
 
 For something small there is also `extra`, a JSON object that the server stores without looking inside. Its Go type is `json.RawMessage`, which tells the JSON library to hand over that part as plain text. That needs no change on the server at all, up to 10,000 bytes for each item (`maxExtra`). The price is that the compiler and the database can't check what is in there, or search it.
 

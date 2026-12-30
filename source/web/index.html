@@ -39,6 +39,7 @@
         <button type="button" id="share-list" class="quiet" hidden>Share</button>
         <button type="button" id="arrange" class="quiet" hidden>Arrange</button>
         <button type="button" id="edit-item" class="quiet" hidden>Settings</button>
+        <p id="details" hidden></p>
         <p id="shared-note"></p>
       </header>
 
@@ -63,8 +64,11 @@
           <label for="password-again">Same password again</label>
           <input id="password-again" type="password" maxlength="200" autocomplete="new-password">
         </div>
+        <button type="button" id="show-password" class="quiet">Show password</button>
         <button type="submit" id="sign-in-button" class="primary">Sign in</button>
         <button type="button" id="switch-form" class="quiet">First time here?</button>
+        <p class="note">Privacy is not guaranteed. In theory, a server admin could extract lists, and even deleted
+          items, by writing their own database queries. This app has no feature for that, and none is planned.</p>
       </form>
 
       <form id="edit-form" hidden>
@@ -73,8 +77,23 @@
           <label for="item-name">Name</label>
           <input id="item-name" type="text" maxlength="500" autocomplete="off" enterkeyhint="done">
         </div>
-        <label for="item-note">Note</label>
-        <textarea id="item-note" rows="3" maxlength="10000" autocapitalize="sentences"></textarea>
+        <div id="subtitle-field">
+          <label for="item-subtitle">Subtitle</label>
+          <input id="item-subtitle" type="text" maxlength="500" autocomplete="off" enterkeyhint="done">
+          <p id="subtitle-note" class="note"></p>
+        </div>
+        <div id="due-field">
+          <label for="due-date">Due</label>
+          <div class="row">
+            <input id="due-date" type="date" max="9999-12-31">
+            <input id="due-time" type="time" aria-label="Due at this time, if it matters">
+            <button type="button" id="clear-due" class="quiet">Clear</button>
+          </div>
+        </div>
+        <div id="note-field">
+          <label for="item-note">Note</label>
+          <textarea id="item-note" rows="3" maxlength="10000" autocapitalize="sentences"></textarea>
+        </div>
         <label for="place">Inside</label>
         <select id="place"></select>
         <p id="place-note" class="note" role="status"></p>
@@ -94,6 +113,15 @@
             <option value="none">No Checkbox At All (Names, steps, lists, etc.)</option>
           </select>
         </div>
+        <label id="show-subtitles-field" class="switch">
+          <input type="checkbox" id="show-subtitles"> Show the subtitles of the items inside
+        </label>
+        <!-- app.js fills in the choices, see makeChoices. -->
+        <details id="looks-field">
+          <summary>Color and icon</summary>
+          <fieldset id="colors"><legend>Color</legend></fieldset>
+          <fieldset id="icons"><legend>Icon</legend></fieldset>
+        </details>
         <div class="buttons">
           <button type="submit" id="save-item" class="primary"></button>
           <button type="button" id="cancel-edit" class="quiet">Cancel</button>
@@ -115,9 +143,9 @@
           <ol>
             <li>Open the list in Microsoft To Do on a computer.</li>
             <li>Press “...” at the top right of the list, then “Email list”.</li>
-            <li>Copy all the text of that email, and paste it into the box above.</li>
+            <li>For a big list, To Do offers to copy it for you. Otherwise, copy all the text of the email. Then paste it into the box above.</li>
           </ol>
-          <p class="note">Steps go inside their task, notes stay with it, and completed tasks are checked off already. Due dates aren't read.</p>
+          <p class="note">Steps go inside their task, notes stay with it, and completed tasks are checked off already. Due dates come along if the text is in English.</p>
         </details>
         <details class="typed">
           <summary>From Google Keep</summary>
@@ -126,7 +154,7 @@
             <li>Press “Next step”, then “Create export”. Google sends you an email when the zip file is ready.</li>
             <li>Download the zip file, and choose it above. You don't have to unpack it.</li>
           </ol>
-          <p class="note">Each checklist becomes a list. All other notes go together in one list. Pictures, labels and colors stay behind.</p>
+          <p class="note">Each checklist becomes a list and keeps its color. All other notes go together in one list. Pictures and labels aren't shown yet, so keep the zip file for a later version.</p>
         </details>
         <details class="typed">
           <summary>Typing your own list</summary>
@@ -163,7 +191,7 @@ Tent
       <form id="share-form" hidden>
         <h2 id="share-title"></h2>
         <p id="share-code"></p>
-        <ul id="share-people" aria-label="People on this list"></ul>
+        <ul id="share-people" aria-label="People who have this"></ul>
         <div id="share-add">
           <label for="share-name">Share with</label>
           <div class="row">
@@ -172,12 +200,12 @@ Tent
             <button type="submit" class="primary">Share</button>
           </div>
           <p class="note">They then press “Find a list” and search for its name or code. Nobody else can find it.
-            Everyone on the list can change what is on it and share it with more people. Only its owner can rename or
-            delete it.</p>
+            They get this and everything inside it, but nothing that it is inside. Everyone can change what is inside
+            and share it with more people. Only its owner can rename or delete it, or change its settings.</p>
         </div>
         <div class="buttons">
           <button type="button" id="close-share" class="quiet">Done</button>
-          <button type="button" id="leave-list" class="quiet danger">Leave this list</button>
+          <button type="button" id="leave-list" class="quiet danger">Leave</button>
         </div>
       </form>
 

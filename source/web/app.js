@@ -23,6 +23,20 @@ const MAX_NOTE = 10000; // the longest note, also in index.html
 const MAX_IMPORT = 1000; // the most items in one imported list
 const MAX_IMPORT_DEPTH = 40; // a little less than maxDepth in items.go
 
+// The colors and icons to choose from. The server stores the word or the emoji and
+// doesn't know this list. style.css has what each color looks like.
+const COLORS = ['red', 'orange', 'yellow', 'green', 'teal', 'blue', 'purple', 'pink', 'brown', 'gray'];
+const ICONS = {
+  '🛒': 'Groceries', '🍽️': 'Meals', '🍳': 'Recipes', '🏠': 'Home',
+  '🧹': 'Chores', '🔧': 'Repairs', '🌱': 'Garden', '🚗': 'Car',
+  '💼': 'Work', '🏫': 'School', '🤖': 'Robotics', '📚': 'Books',
+  '🎬': 'Movies', '🎵': 'Music', '🎮': 'Games', '🎁': 'Gifts',
+  '🎄': 'Christmas', '🎂': 'Birthdays', '✈️': 'Travel', '🧳': 'Packing',
+  '⛺': 'Camping', '🏃': 'Exercise', '💊': 'Health', '🐾': 'Pets',
+  '👪': 'Family', '💰': 'Money', '💡': 'Ideas', '📅': 'Dates',
+  '📌': 'Important', '⭐': 'Favorites', '❤️': 'Heart',
+};
+
 // What the server's error codes mean in words.
 const PROBLEMS = {
   wrong_password: 'That name and password don\u2019t match. If you have never signed in, press \u201cFirst time here?\u201d.',
@@ -99,6 +113,10 @@ function loadState() {
   // The first page of version 5 didn't save `unfolded`, so start with an empty
   // state and copy what was saved over it.
   const saved = Object.assign(emptyState(), readStorage(STORAGE_KEY));
+  for (const item of saved.items) {
+    item.color ??= ''; // pages before version 12 saved items without these two
+    item.icon ??= '';  // `a ??= b` means: if a is undefined or null, set it to b
+  }
   const old = readStorage(OLD_STORAGE_KEY);
   if (old) {
     addOldState(saved, old);
@@ -202,6 +220,8 @@ function blankItem(id, owner) {
     due: '',
     created: 0,
     deleted: false,
+    color: '', // one of COLORS
+    icon: '', // one of ICONS
     newItems: 'done',
     showSubtitles: false,
     extra: {},
@@ -297,11 +317,14 @@ function itemsIn(id) {
 }
 
 // Everything inside an item, however deep. The function calls itself for each item
-// that it finds, just as in C.
+// that it finds, just as in C. It leaves out what others shared with us and we keep in
+// there, because that isn't deleted along with it, but goes to our Home.
 function branchOf(id, tree) {
   const found = [];
   for (const item of tree.get(id) || []) {
-    found.push(item, ...branchOf(item.id, tree));
+    if (!isSharedWithMe(item)) {
+      found.push(item, ...branchOf(item.id, tree));
+    }
   }
   return found;
 }
@@ -316,6 +339,18 @@ function pathUp(item) {
     item = isSharedWithMe(item) ? null : findItem(item.parent);
   }
   return path;
+}
+
+// Whether an item is somewhere inside another one, or is that one, as this page shows
+// it. Unlike pathUp, this goes on past the lists that others shared with us.
+function isWithin(item, outer) {
+  for (let steps = 0; item && steps < 100; steps++) {
+    if (item === outer) {
+      return true;
+    }
+    item = findItem(item.parent);
+  }
+  return false;
 }
 
 // Finds an item that can be opened, or gives undefined.
@@ -371,8 +406,14 @@ function mayDelete(item) {
 function mayMove(item, target) {
   const from = pathUp(item);
   const to = pathUp(target);
-  if (!mayEdit(item) || to.includes(item)) {
-    return false; // not ours, or it would be inside itself
+  if (isWithin(target, item)) {
+    return false; // it would be inside itself
+  }
+  if (isSharedWithMe(item)) {
+    return !to.some(isSharedWithMe); // we can keep it anywhere among our own
+  }
+  if (!mayEdit(item)) {
+    return false;
   }
   // Only its owner may take something out of the list it is shared through.
   return from.some(isMine) || from[from.length - 1] === to[to.length - 1];
@@ -394,8 +435,12 @@ function othersOn(item) {
 }
 
 // The people who don't see an item now, but would if it were in that place. For a
-// new list there is no item yet.
+// new list there is no item yet. Nobody else sees where we keep something that was
+// shared with us.
 function newViewers(item, place) {
+  if (item && isSharedWithMe(item)) {
+    return [];
+  }
   const now = item ? othersOn(item) : [];
   return othersOn(place).filter((name) => !now.includes(name));
 }
@@ -703,10 +748,13 @@ function render() {
   $('insecure').hidden = window.isSecureContext;
   const open = findShown(state.current);
   $('list-header').hidden = signedIn && panel !== ''; // the forms have their own titles
-  $('edit-item').hidden = !signedIn || !open || !mayEdit(open);
-  $('share-list').hidden = !signedIn || !open || (open.parent !== state.home && open.people.length === 0);
+  $('edit-item').hidden = !signedIn || !open || !hasSettings(open);
+  $('share-list').hidden = !signedIn || !open;
   $('arrange').hidden = !signedIn || !open || itemsIn(open.id).length === 0;
-  $('title').replaceChildren(signedIn && open ? makeTitle(open) : 'To-Do');
+  $('title').replaceChildren(...(signedIn && open ? makeHeading(open) : ['To-Do']));
+  const details = signedIn && open ? makeDetails(open, true) : [];
+  $('details').hidden = details.length === 0;
+  $('details').replaceChildren(...details);
   $('shared-note').textContent = signedIn && open ? sharedNote(open) : '';
   if (!signedIn) {
     $('count').textContent = '';
@@ -754,6 +802,7 @@ function render() {
   addRows($('done-list'), inside.filter(isDone), 0, tree);
 
   $('done-section').hidden = doneCount === 0;
+  $('clear-done').hidden = panel !== '' || !doneItems().some(mayDelete);
   $('count').textContent = inside.length > 0 ? describeInside(open.id, tree) : '';
   // An item with only a note, such as a recipe, isn't empty.
   $('empty').hidden = inside.length > doneCount || (inside.length === 0 && note !== '');
@@ -804,15 +853,16 @@ function isDone(item) {
   return item.whenDone !== 'none' && item.doneAt > 0;
 }
 
-// Says who else sees this item, such as "Shared with ann, as part of House".
+// Says who else sees this item, such as "Shared with ann, as part of House". An item
+// can be shared by itself and also be inside something that is shared.
 function sharedNote(item) {
   const shared = pathUp(item).find((part) => part.people.length > 0);
   if (!shared) {
     return '';
   }
-  const who = isMine(shared)
-    ? 'Shared with ' + shared.people.map((person) => person.name).join(', ')
-    : 'Shared by ' + shared.owner;
+  const who = isSharedWithMe(shared)
+    ? 'Shared by ' + shared.owner
+    : 'Shared with ' + othersOn(item).join(', ');
   return who + (shared === item ? '' : ', as part of ' + shared.title);
 }
 
@@ -841,11 +891,13 @@ function renderLists(tree) {
 // Adds the row for one list. If it is unfolded, the lists inside it get a row too.
 function addListRow(list, depth, tree) {
   const lists = (tree.get(list.id) || []).filter((item) => tree.has(item.id) && !isDone(item));
-  const button = makeButton(list.title, () => showItem(list.id));
+  const button = makeButton('', () => showItem(list.id));
   button.dataset.list = list.id;
   const small = document.createElement('small');
   small.textContent = listDetails(list, tree);
-  button.append(small);
+  const words = makeSpan('words');
+  words.append(list.title, small);
+  button.append(...makeBadge(list), words);
 
   const row = document.createElement('li');
   row.dataset.id = list.id;
@@ -871,7 +923,10 @@ function listButton(id) {
 }
 
 function listDetails(list, tree) {
-  const count = describeInside(list.id, tree);
+  let count = describeInside(list.id, tree);
+  if (list.whenDone !== 'none' && !tree.has(list.id)) {
+    count = isDone(list) ? 'Done' : 'To do'; // a single to-do that was shared with us
+  }
   if (isSharedWithMe(list)) {
     return count + ', from ' + list.owner;
   }
@@ -929,7 +984,7 @@ function makeNameRow(name, details, button) {
 }
 
 function renderShareForm(list) {
-  const mine = isMine(list);
+  const mine = pathUp(list).some(isMine);
   $('share-title').textContent = 'Share ' + list.title;
   $('share-code').hidden = list.people.length === 0;
   const code = document.createElement('strong');
@@ -938,7 +993,7 @@ function renderShareForm(list) {
   $('leave-list').hidden = !isSharedWithMe(list);
 
   $('share-people').replaceChildren();
-  if (!mine) {
+  if (!isMine(list)) {
     $('share-people').append(makeNameRow(list.owner, 'Owner', null));
   }
   for (const person of list.people) {
@@ -950,6 +1005,12 @@ function renderShareForm(list) {
     }
     const details = person.addedBy === list.owner ? '' : 'Added by ' + person.addedBy;
     $('share-people').append(makeNameRow(person.name, details, button));
+  }
+  // Those who have it as a part of something bigger.
+  const outer = pathUp(list).slice(1).find((part) => part.people.length > 0);
+  if (outer) {
+    const names = othersOn(outer).join(', ');
+    $('share-people').append(makeNameRow(names, 'Through ' + outer.title, null));
   }
 }
 
@@ -985,8 +1046,10 @@ function savedText() {
 // Adds a row for each of these items. Below an unfolded one come the items inside
 // it, a little to the right, and so on.
 function addRows(list, items, depth, tree) {
+  // They are all inside the same item, which decides if their subtitles show.
+  const withSubtitles = items.length > 0 && findItem(items[0].parent).showSubtitles;
   for (const item of items) {
-    list.append(makeRow(item, depth, tree));
+    list.append(makeRow(item, depth, tree, withSubtitles));
     if (state.unfolded[item.id]) {
       const inside = tree.get(item.id) || [];
       addRows(list, inside.filter((inner) => !isDone(inner)), depth + 1, tree);
@@ -997,7 +1060,7 @@ function addRows(list, items, depth, tree) {
 
 // Makes the page elements for one item: an arrow if something is inside, a checkbox
 // or dot, the text, and then the buttons, or a handle to move it.
-function makeRow(item, depth, tree) {
+function makeRow(item, depth, tree, withSubtitles) {
   const row = document.createElement('li');
   row.dataset.id = item.id;
   row.className = isDone(item) ? 'done' : '';
@@ -1008,7 +1071,9 @@ function makeRow(item, depth, tree) {
   row.append(hasInside ? makeFoldButton(item) : makeSpan('no-fold'));
   row.append(item.whenDone === 'none' ? makeSpan('dot') : makeCheckbox(item));
 
-  row.append(makeTitle(item));
+  const words = makeSpan('words');
+  words.append(makeTitle(item), ...makeDetails(item, withSubtitles));
+  row.append(...makeBadge(item), words);
 
   if (hasInside) {
     const count = document.createElement('span');
@@ -1020,7 +1085,7 @@ function makeRow(item, depth, tree) {
   if (arranging) {
     row.append(makeHandle(item));
   } else {
-    if (mayEdit(item)) {
+    if (hasSettings(item)) {
       row.append(makeIcon('settings', 'Settings', item, () => openEditForm(item.id)));
     }
     if (item.note) {
@@ -1037,6 +1102,75 @@ function makeRow(item, depth, tree) {
   }
   makeDraggable(row, item.id);
   return row;
+}
+
+// What stands at the top of an open item. One that can be checked off has its checkbox
+// here too, because a single to-do that was shared with us may be in no list.
+function makeHeading(item) {
+  const box = item.whenDone === 'none' ? [] : [makeCheckbox(item)];
+  return [...box, ...makeBadge(item), makeTitle(item)];
+}
+
+// The item's icon on its color. This and makeDetails return an array, which is empty if
+// there is nothing to show. `...` in front of it passes each element by itself.
+function makeBadge(item) {
+  if (!item.color && !item.icon) {
+    return [];
+  }
+  const badge = makeSpan('badge');
+  badge.dataset.color = item.color; // style.css looks for this
+  badge.textContent = item.icon;
+  badge.setAttribute('aria-hidden', 'true'); // the title says enough
+  return [badge];
+}
+
+// The smaller lines below a title: the subtitle and the due date.
+function makeDetails(item, withSubtitle) {
+  const lines = [];
+  if (withSubtitle && item.subtitle) {
+    lines.push(makeSpan('detail'));
+    lines[0].textContent = item.subtitle;
+  }
+  if (item.due) {
+    const due = makeSpan(isLate(item) ? 'detail late' : 'detail');
+    due.textContent = (isLate(item) ? 'Was due ' : 'Due ') + describeDue(item.due);
+    lines.push(due);
+  }
+  return lines;
+}
+
+// Turns "2027-01-15" or "2027-01-15T17:30" into a Date. Without a time it takes the last
+// minute of that day. The time is needed, because JavaScript reads a text with only a
+// date as midnight in London, which is still the day before in America.
+function dueTime(due) {
+  return new Date(due.includes('T') ? due : due + 'T23:59');
+}
+
+function isLate(item) {
+  return item.due !== '' && item.whenDone !== 'none' && !isDone(item) && dueTime(item.due) < new Date();
+}
+
+// Such as "today", "tomorrow, 5:30 PM" or "Fri, Jan 15". undefined as the language means
+// the one that the browser is set to.
+function describeDue(due) {
+  const time = dueTime(due);
+  const today = new Date();
+  const tomorrow = new Date();
+  tomorrow.setDate(today.getDate() + 1); // the 32nd becomes the 1st of the next month
+  let day = '';
+  if (time.toDateString() === today.toDateString()) {
+    day = 'today';
+  } else if (time.toDateString() === tomorrow.toDateString()) {
+    day = 'tomorrow';
+  } else {
+    const parts = { weekday: 'short', month: 'short', day: 'numeric' };
+    if (time.getFullYear() !== today.getFullYear()) {
+      parts.year = 'numeric';
+    }
+    day = time.toLocaleDateString(undefined, parts);
+  }
+  const hour = time.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+  return due.includes('T') ? day + ', ' + hour : day;
 }
 
 // An empty element. What it looks like is up to its class in style.css.
@@ -1241,6 +1375,49 @@ function scrollToCurrentList() {
   }
 }
 
+// Whether there is anything in the settings that we may change. Of a list that someone
+// shared with us, that is only where we keep it.
+function hasSettings(item) {
+  return mayEdit(item) || isSharedWithMe(item);
+}
+
+// Fills a part of the form with one choice for each color or icon, and one for none.
+// They are radio buttons: the browser lets only one with the same name be on, and the
+// arrow keys move between them. style.css hides the round buttons themselves.
+function makeChoices(area, name, values, describe) {
+  for (const value of ['', ...values]) {
+    const label = document.createElement('label');
+    label.title = value ? describe(value) : 'None';
+    const button = document.createElement('input');
+    button.type = 'radio';
+    button.name = name;
+    button.value = value;
+    button.setAttribute('aria-label', label.title);
+    const badge = makeSpan('badge');
+    if (!value) {
+      badge.textContent = '\u00d7'; // an x for none
+    } else if (name === 'color') {
+      badge.dataset.color = value;
+    } else {
+      badge.textContent = value;
+    }
+    label.append(button, badge);
+    area.append(label);
+  }
+}
+
+// The value of the choice that is on.
+function chosen(name) {
+  return document.querySelector('input[name="' + name + '"]:checked').value;
+}
+
+// Turns on the choice with this value, or "none" if there is no such choice.
+function choose(name, value) {
+  const buttons = [...document.querySelectorAll('input[name="' + name + '"]')];
+  const button = buttons.find((one) => one.value === value) || buttons[0];
+  button.checked = true;
+}
+
 // Opens the form for the item with this id, or for a new list if it is ''.
 function openEditForm(id) {
   const item = findShown(id);
@@ -1252,15 +1429,34 @@ function openEditForm(id) {
   $('item-note').defaultValue = $('item-note').value; // see readNote
   $('when-done').value = item ? item.whenDone : 'none';
   $('new-items').value = item ? item.newItems : 'done';
-  // To-dos with nothing inside have no use for the rule for new items.
-  $('new-items-field').hidden = Boolean(item) && item.whenDone !== 'none' && itemsIn(id).length === 0;
+  $('item-subtitle').value = item ? item.subtitle : '';
+  $('due-date').value = item ? item.due.slice(0, 10) : '';
+  $('due-time').value = item ? item.due.slice(11) : '';
+  dueChanged();
+  $('show-subtitles').checked = Boolean(item) && item.showSubtitles;
+  choose('color', item ? item.color : '');
+  choose('icon', item ? item.icon : '');
+  $('looks-field').open = Boolean(item) && (item.color !== '' || item.icon !== '');
+
+  // Of someone else's list, only the place where we keep it can be changed.
+  const editable = !item || mayEdit(item);
+  // To-dos with nothing inside have no use for the settings of a list.
+  const listLike = !item || item.whenDone === 'none' || itemsIn(id).length > 0;
+  $('subtitle-field').hidden = !item || !editable;
+  $('due-field').hidden = !item || !editable;
+  $('note-field').hidden = !editable;
+  $('new-items-field').hidden = !editable || !listLike;
+  $('show-subtitles-field').hidden = !editable || !listLike;
+  $('looks-field').hidden = !editable || !listLike;
   $('save-item').textContent = item ? 'Save' : 'Create list';
   $('delete-item').hidden = !item || !mayDelete(item);
-  $('delete-note').hidden = !item || item.people.length === 0;
+  $('delete-note').hidden = !item || !editable || item.people.length === 0;
   fillPlaces(item);
   placeChanged();
   render();
-  if (item) {
+  if (item && !editable) {
+    $('place').focus();
+  } else if (item) {
     focusTitle(id);
   } else {
     $('item-name').focus();
@@ -1352,11 +1548,30 @@ function fillPlaces(item) {
 function placeChanged() {
   const item = findShown(panelItemId);
   const place = findItem($('place').value);
-  $('when-done-field').hidden = !item || !place || place.id === state.home;
+  const inHome = !place || place.id === state.home;
+  $('when-done-field').hidden = !item || !mayEdit(item) || inHome;
+  // Say why a subtitle won't show, once there is one.
+  $('subtitle-note').textContent = inHome || place.showSubtitles || !$('item-subtitle').value
+    ? ''
+    : place.title + ' doesn\u2019t show subtitles. You can switch them on in its settings.';
   const viewers = place ? newViewers(item, place) : [];
   $('place-note').textContent = viewers.length > 0
     ? 'This place is shared, so these people will see it: ' + viewers.join(', ')
     : '';
+}
+
+// A time makes no sense without a date.
+function dueChanged() {
+  $('due-time').disabled = !$('due-date').value;
+  if ($('due-time').disabled) {
+    $('due-time').value = '';
+  }
+}
+
+// The due date in the form, written the way the server wants it, or '' for none.
+function chosenDue() {
+  const time = $('due-time').value.slice(0, 5); // some browsers add seconds
+  return $('due-date').value + (time ? 'T' + time : '');
 }
 
 // Which form shows is decided in render, from `panel`.
@@ -1387,7 +1602,7 @@ function saveEditForm() {
       return;
     }
     const added = newItem(place.id, title, 'none', $('new-items').value);
-    const fields = {};
+    const fields = { showSubtitles: $('show-subtitles').checked, color: chosen('color'), icon: chosen('icon') };
     readNote($('item-note'), fields);
     change(added, fields);
     state.items.push(added);
@@ -1401,13 +1616,21 @@ function saveEditForm() {
 }
 
 function saveSettings(item, place) {
-  const fields = { whenDone: $('when-done').value };
-  readNote($('item-note'), fields);
+  const fields = {};
+  if (mayEdit(item)) {
+    fields.whenDone = $('when-done').value;
+    fields.subtitle = $('item-subtitle').value.trim();
+    fields.due = chosenDue();
+    fields.showSubtitles = $('show-subtitles').checked;
+    fields.color = chosen('color');
+    fields.icon = chosen('icon');
+    readNote($('item-note'), fields);
+  }
   const moves = place && place.id !== item.parent && mayMove(item, place);
   if (moves) {
     Object.assign(fields, fieldsForMove(item, place.id, topOf(place.id)));
   }
-  if ($('new-items').value !== item.newItems) {
+  if (mayEdit(item) && $('new-items').value !== item.newItems) {
     setNewItems(item, $('new-items').value);
   }
   for (const name in fields) {
@@ -1530,6 +1753,7 @@ function readMicrosoftList(text) {
         line.parent = task;
       } else {
         task = lines.length;
+        readDue(line);
       }
       lines.push(line);
     } else if (task === -1) {
@@ -1558,6 +1782,71 @@ function readMicrosoftList(text) {
     title = '';
   }
   return { title, lines, problem: tooMany(lines) };
+}
+
+// Characters that take no space and can't be seen. Programs put them around dates, for
+// example to keep them in order next to Arabic or Hebrew, and they get copied along. A
+// pattern does see them, and then "Due" isn't followed by "Tomorrow". \u200c and \u200d aren't
+// here, because some emoji and languages need them.
+const INVISIBLE = /[\u0000-\u0008\u000e-\u001f\u007f-\u009f\u00ad\u034f\u061c\u180e\u200b\u200e\u200f\u202a-\u202e\u2060-\u206f\ufeff]/g;
+
+// Microsoft To Do puts the due date at the end of the title: "Call mom - Due Tomorrow".
+// This moves it from there to line.more.due. If it can't read the date, the title stays
+// as it is, so nothing is lost. `line` is an object, so this changes the caller's one,
+// as with a pointer in C.
+function readDue(line) {
+  const title = line.title.replaceAll(INVISIBLE, '');
+  // [-\u2010-\u2015\u2212] is any kind of dash. .+? takes as little as possible, so that a
+  // star at the end is left for the last part.
+  const parts = title.match(/^(.*\S)\s+[-\u2010-\u2015\u2212]\s*(?:Due|Overdue)[,:]?\s+(.+?)(\s*\u2605)?$/i);
+  if (!parts) {
+    return;
+  }
+  const words = parts[2].toLowerCase().replaceAll(/\s+/g, ' ');
+  const nearby = ['yesterday', 'today', 'tomorrow'].indexOf(words); // -1 if it is none of them
+  let day = null;
+  if (nearby !== -1) {
+    day = new Date();
+    day.setDate(day.getDate() + nearby - 1);
+    line.fromToday = true;
+  } else {
+    day = readDay(words);
+  }
+  if (day) {
+    line.title = parts[1] + (parts[3] || ''); // parts[3] is undefined without a star
+    line.more = { due: dayText(day) };
+  }
+}
+
+const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+
+// Turns "fri, january 15, 2027" or "fri 15 jan" into a Date, or returns null. It doesn't
+// try 1/5/2027, which is January 5 in America and May 1 in most of Europe.
+function readDay(words) {
+  const text = words.replace(/^(mon|tue|wed|thu|fri|sat|sun)[a-z]*[.,]*\s+/, '');
+  // (?<month>...) gives a part of the pattern a name, to find it in `groups`.
+  const parts = text.match(/^(?<month>[a-z]{3,})\.?\s+(?<day>\d{1,2})(,?\s+(?<year>\d{4}))?$/) ||
+    text.match(/^(?<day>\d{1,2})\.?\s+(?<month>[a-z]{3,})\.?(,?\s+(?<year>\d{4}))?$/);
+  if (!parts) {
+    return null;
+  }
+  const month = MONTHS.indexOf(parts.groups.month.slice(0, 3)); // January is 0, as in C
+  const today = new Date();
+  let year = Number(parts.groups.year || today.getFullYear());
+  if (!parts.groups.year) {
+    // Take the closest one: in December, "jan 5" is next year.
+    const ahead = month - today.getMonth();
+    year += ahead < -6 ? 1 : ahead > 6 ? -1 : 0;
+  }
+  const day = new Date(year, month, Number(parts.groups.day));
+  // February 30 would become March 2, so check that the month is still the same.
+  return month !== -1 && day.getMonth() === month ? day : null;
+}
+
+// Such as "2027-01-15", the way that item.due has it.
+function dayText(day) {
+  const twoDigits = (number) => String(number).padStart(2, '0'); // like %02d
+  return day.getFullYear() + '-' + twoDigits(day.getMonth() + 1) + '-' + twoDigits(day.getDate());
 }
 
 // Whether this is the word "Completed", in any language: a line by itself between an
@@ -1643,8 +1932,12 @@ function importChanged() {
     importName = name;
   }
   const notes = list.lines.filter((line) => line.note).length;
-  const note = 'This makes ' + list.lines.length + (list.lines.length === 1 ? ' item' : ' items') +
-    (notes > 0 ? ', ' + notes + ' with a note.' : '.');
+  const dues = list.lines.filter((line) => line.more?.due).length; // ?. allows for no `more`
+  const note = 'This makes ' + countOf(list.lines.length, 'item') +
+    (notes > 0 ? ', ' + notes + ' with a note' : '') +
+    (dues > 0 ? ', ' + dues + ' with a due date' : '') + '.' +
+    (list.lines.some((line) => line.fromToday) ? ' “Today” and “Tomorrow” in the text count from now. ' +
+      'If you copied it on another day, correct those dates afterwards.' : '');
   $('import-note').textContent = list.problem || (text ? note : '');
 }
 
@@ -1739,7 +2032,7 @@ function saveImport() {
     $('import-name').focus();
     return;
   }
-  state.current = addImported(name, $('import-items').value, list.lines);
+  state.current = addImported(name, $('import-items').value, list.lines, {});
   importDone();
 }
 
@@ -1751,9 +2044,10 @@ function importDone() {
 }
 
 // Makes the list and its items, and returns the id of the list. `setting` is the
-// whenDone for its items.
-function addImported(name, setting, lines) {
+// whenDone for its items. `more` has other fields for the list, such as its color.
+function addImported(name, setting, lines, more) {
   const list = newItem(state.home, name, 'none', setting);
+  change(list, more);
   state.items.push(list);
   const ids = []; // the id of the item made from each line
   for (let i = 0; i < lines.length; i++) {
@@ -1774,6 +2068,7 @@ function addImported(name, setting, lines) {
       doneAt: line.box === '[x]' ? Date.now() : 0,
       newItems: line.dot ? setting : settingBelow(setting),
       created: Date.now(),
+      ...line.more, // what else the import knows about it, see readDue and keepFields
     });
     ids.push(item.id);
     state.items.push(item);
@@ -1870,11 +2165,15 @@ function readKeep(notes) {
         .filter((line) => line.title); // without the empty ones
       const title = keepLine(note.title, false).title || keepDate(note);
       if (lines.length > 0) {
-        lists.push({ title, lines, isNotes: false });
+        const more = keepFields(note);
+        more.note = missingLinks(note).join('\n');
+        lists.push({ title, lines, more, isNotes: false });
       }
     } else {
       // Without a title, the first line of the text takes its place.
-      const line = keepLine((note.title || '') + '\n' + (note.textContent || ''), false);
+      const text = [note.title || '', note.textContent || '', ...missingLinks(note)].join('\n');
+      const line = keepLine(text, false);
+      line.more = keepFields(note);
       line.dot = true;
       if (line.title) {
         others.push(line);
@@ -1882,9 +2181,48 @@ function readKeep(notes) {
     }
   }
   if (others.length > 0) {
-    lists.push({ title: 'Google Keep notes', lines: others, isNotes: true });
+    lists.push({ title: 'Google Keep notes', lines: others, more: {}, isNotes: true });
   }
   return { lists, pictures, trashed, problem: keepProblem(lists) };
+}
+
+// Google's names for the colors of a note, and the nearest ones here.
+const KEEP_COLORS = {
+  RED: 'red', ORANGE: 'orange', YELLOW: 'yellow', GREEN: 'green', TEAL: 'teal', BLUE: 'blue',
+  CERULEAN: 'blue', PURPLE: 'purple', PINK: 'pink', BROWN: 'brown', GRAY: 'gray',
+};
+const MAX_EXTRA = 9000; // bytes, a little less than maxExtra in items.go
+
+// What else the file says about a note. The page has no place yet for labels, pictures
+// and the like. They go in `extra`, so that a later version can still use them.
+function keepFields(note) {
+  const keep = {
+    color: note.color,
+    labels: (note.labels || []).map((label) => label.name),
+    pictures: (note.attachments || []).map((picture) => picture.filePath),
+    pinned: note.isPinned,
+    archived: note.isArchived,
+    created: keepTime(note.createdTimestampUsec),
+    edited: keepTime(note.userEditedTimestampUsec),
+  };
+  const fields = { color: KEEP_COLORS[note.color] || '', created: keep.created || Date.now() };
+  // A Blob is a piece of memory. Its size is in bytes, which is what the server counts.
+  if (new Blob([JSON.stringify({ keep })]).size <= MAX_EXTRA) {
+    fields.extra = { keep }; // short for { keep: keep }
+  }
+  return fields;
+}
+
+// Keep counts in millionths of a second since 1970, and this app in thousandths.
+function keepTime(micros) {
+  return micros > 0 ? Math.floor(micros / 1000) : 0;
+}
+
+// The addresses of web pages that were saved with a note, if its text doesn't have them.
+function missingLinks(note) {
+  return (note.annotations || [])
+    .map((link) => link.url || '')
+    .filter((url) => /^https?:/.test(url) && !(note.textContent || '').includes(url));
 }
 
 function keepProblem(lists) {
@@ -1916,9 +2254,9 @@ function keepLine(text, isChecked) {
   return { title, note, parent: -1, dot: false, box: isChecked ? '[x]' : '' };
 }
 
-// A name for a checklist without one. Keep counts in millionths of a second.
+// A name for a checklist without one.
 function keepDate(note) {
-  return 'List from ' + new Date((note.createdTimestampUsec || 0) / 1000).toLocaleDateString();
+  return 'List from ' + new Date(keepTime(note.createdTimestampUsec)).toLocaleDateString();
 }
 
 function saveKeep() {
@@ -1930,7 +2268,7 @@ function saveKeep() {
   // A new list goes above the others, so the last one is made first.
   for (const list of lists.toReversed()) {
     const setting = list.isNotes ? 'none' : $('import-items').value;
-    state.current = addImported(list.title, setting, list.lines);
+    state.current = addImported(list.title, setting, list.lines, list.more);
   }
   choosingList = lists.length > 1; // a phone then shows all lists
   importDone();
@@ -2020,14 +2358,21 @@ function toggleItem(id) {
   if (!item) {
     return;
   }
-  if (item.whenDone === 'delete' && !item.doneAt) {
+  // One that is shared by itself stays, under Done. It can only be deleted once it isn't
+  // shared any more, and by its owner.
+  if (item.whenDone === 'delete' && !item.doneAt && item.people.length === 0) {
     const unfinished = countToDo(id, buildTree());
     const question = 'This also deletes what is inside, with ' + unfinished + ' still to do. Delete it all?';
     if (unfinished > 0 && !window.confirm(question)) {
       render(); // takes the check mark off again
       return;
     }
+    const wasOpen = state.current === id;
+    if (wasOpen) {
+      state.current = item.parent;
+    }
     changeAll('Checked off', [item], { doneAt: Date.now(), deleted: true });
+    undoShow = wasOpen ? id : '';
     return;
   }
   change(item, { doneAt: item.doneAt ? 0 : Date.now() });
@@ -2035,13 +2380,20 @@ function toggleItem(id) {
     delete state.unfolded[id]; // fold it shut
   }
   dataChanged();
-  focusRow($('app'), id, '.check input');
+  if (state.current === id) {
+    document.querySelector('#title .check input').focus();
+  } else {
+    focusRow($('app'), id, '.check input');
+  }
 }
 
 function deleteItem(id) {
   const item = findShown(id);
   if (!item || !mayDelete(item)) {
     closePanel(); // it changed on another device while the form was open
+    return;
+  }
+  if (!window.confirm(deleteQuestion(item))) {
     return;
   }
   const wasOpen = state.current === id;
@@ -2051,6 +2403,26 @@ function deleteItem(id) {
   panel = '';
   changeAll('Deleted', [item], { deleted: true });
   undoShow = wasOpen ? id : '';
+}
+
+// Such as: Delete “House” and the 12 items inside it? ann will lose it too.
+function deleteQuestion(item) {
+  const inside = branchOf(item.id, buildTree());
+  let question = 'Delete \u201c' + item.title + '\u201d';
+  if (inside.length > 0) {
+    question += ' and the ' + countOf(inside.length, 'item') + ' inside it';
+  }
+  // Those who see it, and those who have only something inside it.
+  const names = new Set([item, ...inside].flatMap(othersOn));
+  return question + '?' + (names.size > 0 ? ' ' + [...names].join(', ') + ' will lose it too.' : '');
+}
+
+// Deletes the checked items, but not what is still shared.
+function clearDone() {
+  const items = doneItems().filter(mayDelete);
+  if (items.length > 0 && window.confirm('Delete ' + countOf(items.length, 'checked item') + '?')) {
+    changeAll('Deleted', items, { deleted: true });
+  }
 }
 
 // The checked items directly inside the open one.
@@ -2083,10 +2455,11 @@ function changeAll(verb, items, fields) {
 // ---- Moving items ----
 
 // What changes about an item when it goes somewhere else. Right inside Home it
-// becomes a list, which can't be checked off.
+// becomes a list, which can't be checked off. For something that was shared with us, only
+// the place is ours to change.
 function fieldsForMove(item, parent, position) {
   const fields = { parent: parent, position: position };
-  if (parent === state.home && item.parent !== state.home) {
+  if (parent === state.home && item.parent !== state.home && !isSharedWithMe(item)) {
     fields.whenDone = 'none';
     fields.doneAt = 0;
   }
@@ -2098,7 +2471,7 @@ function fieldsForMove(item, parent, position) {
 function placeItem(id, otherId, where) {
   const item = findShown(id);
   const other = findShown(otherId);
-  if (!item || !other || pathUp(other).includes(item)) {
+  if (!item || !other || isWithin(other, item)) {
     return;
   }
   // Right below an unfolded item is the first place inside it.
@@ -2334,6 +2707,7 @@ function setFirstTime(on, codeNeeded) {
   $('switch-form').textContent = on ? 'I already have a password' : 'First time here?';
   $('password').value = '';
   $('password-again').value = '';
+  showPassword(false);
   $('code').value = '';
   showProblem('');
 }
@@ -2345,7 +2719,15 @@ function askForCode(name) {
   showProblem('new_code');
 }
 
+// Shows what was typed as a password, or dots.
+function showPassword(on) {
+  $('password').type = on ? 'text' : 'password';
+  $('password-again').type = $('password').type;
+  $('show-password').textContent = on ? 'Hide password' : 'Show password';
+}
+
 async function submitSignIn() {
+  showPassword(false); // so that the browser knows it as one, and offers to save it
   const name = $('name').value;
   const password = $('password').value;
   if (firstTime && password !== $('password-again').value) {
@@ -2430,7 +2812,7 @@ $('add-form').addEventListener('submit', (event) => {
   $('new-item').focus();
 });
 
-$('clear-done').addEventListener('click', () => changeAll('Deleted', doneItems(), { deleted: true }));
+$('clear-done').addEventListener('click', clearDone);
 $('uncheck-all').addEventListener('click', () => changeAll('Unchecked', doneItems(), { doneAt: 0 }));
 $('undo').addEventListener('click', undo);
 
@@ -2464,6 +2846,14 @@ $('cancel-note').addEventListener('click', () => {
   $('edit-note').focus();
 });
 $('place').addEventListener('change', placeChanged);
+$('item-subtitle').addEventListener('input', placeChanged);
+$('due-date').addEventListener('input', dueChanged);
+$('clear-due').addEventListener('click', () => {
+  $('due-date').value = '';
+  dueChanged();
+});
+makeChoices($('colors'), 'color', COLORS, (color) => color);
+makeChoices($('icons'), 'icon', Object.keys(ICONS), (icon) => ICONS[icon]);
 $('edit-form').addEventListener('submit', (event) => {
   event.preventDefault();
   saveEditForm();
@@ -2502,6 +2892,8 @@ $('switch-form').addEventListener('click', () => {
   setFirstTime(!firstTime, false);
   $($('name').value ? 'password' : 'name').focus();
 });
+
+$('show-password').addEventListener('click', () => showPassword($('password').type === 'password'));
 
 $('sign-out').addEventListener('click', signOut);
 

@@ -3,9 +3,10 @@
 Small to-do list app. Runs on phones and computers. Features so far:
 * Lists can hold other lists and to-dos, as deep as you like.
 * Each list can keep its checked items, as for packing, or delete them, as for groceries.
-* Any item can have a note, for longer text such as cooking steps.
+* Any item can have a note, for longer text such as cooking steps, and a due date.
+* Lists can have a color and an icon.
 * Import your lists from Microsoft To Do and Google Keep, or from any text.
-* Lists are sharable between users, and everyone on a list can share it further.
+* Any list or item can be shared between users, and everyone who has it can share it further.
 * Changes show up on everyone's screen in less than a second.
 * Every change is recorded, for a history that the page will show in a later version.
 
