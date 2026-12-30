@@ -39,6 +39,7 @@ type server struct {
 	store    *store
 	people   *people
 	failures failures
+	bell     bell // rings when something changes, see live.go
 	// True when Apache or another web server receives the visits, handles HTTPS
 	// and passes them on to this program.
 	behindProxy bool
@@ -64,6 +65,7 @@ func newHandler(st *store, p *people, behindProxy bool) (http.Handler, error) {
 	mux.HandleFunc("POST /api/first-sign-in", s.firstSignIn)
 	mux.HandleFunc("POST /api/sign-out", s.signOut)
 	mux.HandleFunc("POST /api/sync", s.sync)
+	mux.HandleFunc("GET /api/live", s.live)
 	mux.HandleFunc("POST /api/share", s.share)
 	mux.HandleFunc("POST /api/unshare", s.unshare)
 	mux.HandleFunc("POST /api/find", s.find)
@@ -355,6 +357,9 @@ func (s *server) sync(w http.ResponseWriter, r *http.Request) {
 		sendServerError(w, err)
 		return
 	}
+	if len(request.Changes) > 0 {
+		s.bell.ring()
+	}
 	sendJSON(w, http.StatusOK, syncReply{
 		User:    account.name,
 		Rev:     newer.rev,
@@ -431,7 +436,7 @@ func (s *server) share(w http.ResponseWriter, r *http.Request) {
 		sendError(w, http.StatusBadRequest, "own_name")
 		return
 	}
-	sendResult(w, s.store.share(account.id, request.List, other.id))
+	s.sendResult(w, s.store.share(account.id, request.List, other.id))
 }
 
 // unshare also works for people who are no longer in users.txt.
@@ -453,7 +458,7 @@ func (s *server) unshare(w http.ResponseWriter, r *http.Request) {
 		sendServerError(w, err)
 		return
 	}
-	sendResult(w, s.store.unshare(account.id, request.List, other.id))
+	s.sendResult(w, s.store.unshare(account.id, request.List, other.id))
 }
 
 type addRequest struct {
@@ -469,11 +474,12 @@ func (s *server) add(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	sendResult(w, s.store.add(account.id, request.List))
+	s.sendResult(w, s.store.add(account.id, request.List))
 }
 
 // sendResult replies to a request that has nothing to send back but "it worked".
-func sendResult(w http.ResponseWriter, err error) {
+// If it did, everyone's pages hear that something changed.
+func (s *server) sendResult(w http.ResponseWriter, err error) {
 	if errors.Is(err, errNotAllowed) {
 		// The same reply whether the list exists or not, so that nobody can find
 		// out about lists that aren't shared with them.
@@ -484,6 +490,7 @@ func sendResult(w http.ResponseWriter, err error) {
 		sendServerError(w, err)
 		return
 	}
+	s.bell.ring()
 	sendJSON(w, http.StatusOK, struct{}{})
 }
 

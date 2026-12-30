@@ -136,6 +136,13 @@ func newestRev(tx *sql.Tx) (int64, error) {
 	return rev, err
 }
 
+// newestRev does the same for code that isn't in the middle of a transaction.
+func (s *store) newestRev() (int64, error) {
+	var rev int64
+	err := s.db.QueryRow("SELECT coalesce(max(changed), 0) FROM items").Scan(&rev)
+	return rev, err
+}
+
 // homeOf returns the id of a person's Home, and makes it the first time.
 func homeOf(tx *sql.Tx, userID int64) (string, error) {
 	var id string
