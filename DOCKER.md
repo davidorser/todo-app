@@ -114,7 +114,7 @@ docker compose up -d
 
 `git switch main` followed by `docker compose up -d` returns to the newest. If a version changes how the database is laid out, going back also needs a backup from before that update, so make one before you update.
 
-Versions 2, 3 and 5 in the [changelog](CHANGELOG.md) changed the layout. The first time a version like that starts, it saves the old database in `data`. The copy's name is `before-lists-` for version 2, `before-version-3-` for version 3 and `before-version-5-` for version 5, followed by the date and time and `.sqlite3`. To go back past that version, run `git switch` first, then restore that file as described under Backups, but end with `docker compose up -d` in place of `docker compose start`. Changes made since the update are lost.
+Versions 2, 3, 5 and 12 in the [changelog](CHANGELOG.md) changed the layout. The first time a version like that starts, it saves the old database in `data`. The copy's name is `before-lists-` for version 2, `before-version-3-` for version 3, `before-version-5-` for version 5 and `before-version-6-` for version 12, followed by the date and time and `.sqlite3`. To go back past that version, run `git switch` first, then restore that file as described under Backups, but end with `docker compose up -d` in place of `docker compose start`. Changes made since the update are lost.
 
 **Update automatically (optional):** run `crontab -e` and add this line, with your own path to the folder. It checks GitHub every night at 05:30.
 
@@ -129,6 +129,8 @@ Whatever is on the `main` branch then goes live without anyone looking at it fir
 Everything worth keeping is in the `data` folder. The backup command is safe while the app is running, and puts the copy in that same folder. Copy it to another machine too, because a copy on the same drive won't survive that drive failing. Each backup needs a new file name.
 
 To copy the whole folder instead, run `docker compose stop` first and `docker compose start` afterwards.
+
+The app writes every change to `todo.sqlite3` before it says **Saved**, and no other file is needed once it has stopped. While it runs, and if you only pause the container, there can be a `todo.sqlite3-journal` for a moment. A backup program that copies `data` then has to take both files.
 
 To restore:
 

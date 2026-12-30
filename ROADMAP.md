@@ -8,16 +8,9 @@ Sizes are rough guesses. Add new ideas at the end of **Later**. When something i
 
 ## Next
 
-In this order. The first two go into the next pull request together:
-
 | Feature | Size | Notes |
 |---|---|---|
-| 1. Colors and icons for lists | Medium | Optional. Give a list a color and an icon, so that it is easy to spot among the others. |
-| 2. Confirm before deleting | Small | Ask "are you sure?" before an item is deleted, so a stray tap doesn't remove it. |
-| 3. Show the password | Small | A button that reveals the password as you type it. |
-| 4. Sharing at any level | Medium | Today only top-level lists can be shared. Share any item with everything inside it, and let each person put it where they like among their own. |
-| 5. Subtitles and due dates | Medium | The database already has room for both. Subtitles are a smaller second line that can be switched on for a list. **Import** could then read due dates too. |
-| 6. History screens | Large | See who changed what, bring back deleted items, and undo a single change, including an edited title. The server has recorded every change since version 5. The owner can also delete something for good. |
+| History screens | Large | See who changed what, bring back deleted items, and undo a single change, including an edited title. The server has recorded every change since version 5. The owner can also delete something for good. |
 
 ## Soon
 
@@ -25,6 +18,7 @@ In this order. The first two go into the next pull request together:
 |---|---|---|
 | Recipes that fill the grocery list | Medium | One button copies the ingredients of WildCard Chili into Groceries. Still open: if two recipes both need onions, does Groceries show one line or two? |
 | Looked-up facts for each item | Large | Each list can have a prompt in plain words, and an LLM uses it to fill in a short subtitle for every item. A movie list might say "give me rotten tomatoes scores", and a gift list "give me the lowest price on amazon, walmart, and bestbuy". Still open: which LLM service, what it may cost each month, how often the facts refresh, and which sites allow their scores or prices to be looked up. |
+| Due dates from Microsoft To Do | Small | **Import** could read them, if the text from **Email list** has them. That still has to be checked. |
 | Search | Small | Find an item in any list. **Find a list** only finds lists that are shared with you. |
 | Example settings files | Small | An example `.env` and `users.txt` in the repository. |
 
@@ -32,12 +26,12 @@ In this order. The first two go into the next pull request together:
 
 | Feature | Size | Notes |
 |---|---|---|
-| Reminders | Large | Follows due dates. The server has to send notifications, and iPhones allow them only after the app is [added to the Home Screen](https://webkit.org/blog/13878/web-push-for-web-apps-on-ios-and-ipados/). |
-| Google Calendar events | Large | Follows due dates. |
+| Reminders | Large | The server has to send notifications, and iPhones allow them only after the app is [added to the Home Screen](https://webkit.org/blog/13878/web-push-for-web-apps-on-ios-and-ipados/). |
+| Google Calendar events | Large | Items with a due date would show up in your calendar. |
 | Clip a recipe from a web page | Large | Follows recipes. |
-| Tags, several per item | Medium | Lists inside lists may turn out to be enough. Labels from Google Keep would become tags. |
+| Tags, several per item | Medium | Lists inside lists may turn out to be enough. Labels from Google Keep would become tags. Since version 12, **Import** stores them. |
 | Bold, headings and other formatting | Medium | Would help with long notes. So would links that you can tap. |
-| Photos on an item | Large | Needs file uploads, storage and offline handling. **Import** could then bring over the pictures from Google Keep. |
+| Photos on an item | Large | Needs file uploads, storage and offline handling. **Import** could then bring over the pictures from Google Keep. It has stored their names since version 12, but the pictures themselves are only in the zip file from Google. |
 | Download your own data | Small | The server backup covers this for now. |
 | Choose the list that opens first | Small | Set a home list for when you sign in on a new device. Today the app opens the list at the top. |
 | More offline space | Medium | Browsers give the page about 5 million characters for its copy of your lists. Many long notes could fill that. |

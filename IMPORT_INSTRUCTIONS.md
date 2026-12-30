@@ -5,7 +5,7 @@ You can bring lists over from Microsoft To Do and Google Keep, or paste any text
 | From | How | What comes along |
 |---|---|---|
 | [Microsoft To Do](#from-microsoft-to-do) | Copy and paste, one list at a time | Tasks, steps, notes and check marks |
-| [Google Keep](#from-google-keep) | One zip file with everything | Checklists, notes and check marks |
+| [Google Keep](#from-google-keep) | One zip file with everything | Checklists, notes, check marks and colors |
 | [Anything else](#from-any-other-text) | Copy and paste, or a text file | Items, items inside others, and check marks |
 
 Nothing changes in the app you import from. If an import isn't what you wanted, delete the new list and try again.
@@ -50,10 +50,14 @@ Google packs all your notes into one zip file.
 * Each checklist becomes a list, with its checked items checked off. If it has no name, it gets the date it was made.
 * All other notes go together in one list, **Google Keep notes**. A note without a title gets its first line as the title.
 * An item of several lines gets the first line as its title, and the rest as its note.
+* Each list or note keeps its color, or the nearest one that this app has.
+* The address of a web page that was saved with a note goes at the end of the note.
+* Archived notes come along with the others.
 
 **What stays behind**
 
-* Pictures, labels, colors, and the people you share a note with.
+* Pictures and labels. The app remembers the labels, the dates and the names of the pictures, but doesn't show them yet. Keep the zip file, because only that has the pictures themselves.
+* The people you share a note with.
 * Notes in the trash.
 * Which items were inside others. Google's file doesn't say, so they all come in at the same level. You can move them afterwards with **Arrange**.
 

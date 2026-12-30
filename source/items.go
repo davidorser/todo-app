@@ -14,6 +14,7 @@ import (
 const (
 	maxTitle = 500    // length of a title or a subtitle, see textLength
 	maxNote  = 10_000 // length of a note
+	maxIcon  = 20     // length of an icon. Some emoji are made of many characters
 	maxExtra = 10_000 // bytes of extra details on one item
 	maxDepth = 50     // how many items deep one item can be inside others
 )
@@ -36,6 +37,8 @@ type item struct {
 	Due      string `json:"due"`      // "2027-01-15" or "2027-01-15T17:30", or "" for none
 	Created  int64  `json:"created"`  // milliseconds since 1970, set by the browser
 	Deleted  bool   `json:"deleted"`
+	Color    string `json:"color"` // a word such as "red", or "" for none, see COLORS in app.js
+	Icon     string `json:"icon"`  // an emoji, or "" for none
 
 	// Settings for the items inside this one.
 	NewItems      string `json:"newItems"`      // the WhenDone that new ones start with
@@ -275,6 +278,9 @@ func withChange(before item, change json.RawMessage) (item, error) {
 	return after, nil
 }
 
+// The page decides what each color looks like, so any short word will do here.
+var validColor = regexp.MustCompile(`^[a-z]{0,20}$`)
+
 var validDue = regexp.MustCompile(`^([0-9]{4}-[0-9]{2}-[0-9]{2}(T[0-9]{2}:[0-9]{2})?)?$`)
 
 func (i item) isValid() bool {
@@ -283,6 +289,7 @@ func (i item) isValid() bool {
 		strings.TrimSpace(i.Title) != "" && textLength(i.Title) <= maxTitle &&
 		textLength(i.Subtitle) <= maxTitle && textLength(i.Note) <= maxNote &&
 		slices.Contains(settings, i.WhenDone) && slices.Contains(settings, i.NewItems) &&
+		validColor.MatchString(i.Color) && textLength(i.Icon) <= maxIcon &&
 		validDue.MatchString(i.Due) && i.Created >= 0 && i.DoneAt >= 0 &&
 		// It is JSON already, or it couldn't have been read. It must be an object.
 		len(i.Extra) <= maxExtra && strings.HasPrefix(string(i.Extra), "{")
@@ -301,7 +308,9 @@ func mayChange(tx *sql.Tx, userID int64, path []step, before, after item) (bool,
 		// Everyone may change what is in a list, but the list itself is its owner's.
 		if list && (after.Title != before.Title || after.Parent != before.Parent ||
 			after.Deleted != before.Deleted || after.WhenDone != before.WhenDone ||
-			after.NewItems != before.NewItems || after.ShowSubtitles != before.ShowSubtitles) {
+			after.NewItems != before.NewItems || after.ShowSubtitles != before.ShowSubtitles ||
+			after.Subtitle != before.Subtitle || after.Due != before.Due ||
+			after.Color != before.Color || after.Icon != before.Icon) {
 			return false, nil
 		}
 	}
@@ -478,6 +487,13 @@ func tellOthers(tx *sql.Tx, userID int64, sawIt []int64, before, after item) err
 			return err
 		}
 		affected = append(affected, inside...)
+		// Someone may keep a list from another person in there. It isn't deleted, and
+		// goes to their Home, see newerItems.
+		keepers, err := keepersInside(tx, after.ID)
+		if err != nil {
+			return err
+		}
+		affected = append(affected, keepers...)
 		has, err := hasInside(tx, after.ID)
 		if err != nil {
 			return err
@@ -582,6 +598,41 @@ func sharedInside(tx *sql.Tx, id string) ([]int64, error) {
 		SELECT user_id FROM shares JOIN inside ON inside.id = item_id WHERE role != 'invited'`, id)
 }
 
+// keepersInside returns the people who keep something that was shared with them in
+// this item, or anywhere below it.
+func keepersInside(tx *sql.Tx, id string) ([]int64, error) {
+	return userIDs(tx, `WITH RECURSIVE inside(id) AS (
+			SELECT ?
+			UNION
+			SELECT items.id FROM items JOIN inside ON items.parent = inside.id)
+		SELECT user_id FROM shares JOIN inside ON inside.id = parent WHERE role = 'member'`, id)
+}
+
+// leadsHome tells whether a person gets from an item to their Home by going up. For
+// something shared with them, "up" is the place where they keep it. It is false if
+// anything on the way is deleted, or belongs to a list that they have lost.
+func leadsHome(tx *sql.Tx, userID int64, home, id string) (bool, error) {
+	// Two lists that were moved into each other would go around forever, so the
+	// number of steps has a limit.
+	for range 2 * maxDepth {
+		if id == home {
+			return true, nil
+		}
+		var deleted bool
+		err := tx.QueryRow(`SELECT coalesce(mine.parent, items.parent, ''), deleted
+			FROM items LEFT JOIN shares AS mine
+				ON mine.item_id = items.id AND mine.user_id = ? AND mine.role = 'member'
+			WHERE items.id = ?`, userID, id).Scan(&id, &deleted)
+		if errors.Is(err, sql.ErrNoRows) {
+			return false, nil
+		}
+		if err != nil || deleted {
+			return false, err
+		}
+	}
+	return false, nil
+}
+
 func userIDs(tx *sql.Tx, query, id string) ([]int64, error) {
 	rows, err := tx.Query(query, id)
 	if err != nil {
@@ -603,7 +654,7 @@ func userIDs(tx *sql.Tx, query, id string) ([]int64, error) {
 
 // itemColumns are the columns that scanItem reads, in its order.
 const itemColumns = `items.id, coalesce(items.parent, ''), items.position, title, subtitle, note,
-	when_done, done_at, due, created, deleted, new_items, show_subtitles, extra,
+	when_done, done_at, due, created, deleted, color, icon, new_items, show_subtitles, extra,
 	users.name, coalesce(code, ''), owner`
 
 // scanItem reads one row. Both a single row and a list of rows have a Scan method,
@@ -613,7 +664,7 @@ func scanItem(scan func(...any) error, more ...any) (item, error) {
 	var i item
 	var extra string
 	into := []any{&i.ID, &i.Parent, &i.Position, &i.Title, &i.Subtitle, &i.Note,
-		&i.WhenDone, &i.DoneAt, &i.Due, &i.Created, &i.Deleted, &i.NewItems, &i.ShowSubtitles, &extra,
+		&i.WhenDone, &i.DoneAt, &i.Due, &i.Created, &i.Deleted, &i.Color, &i.Icon, &i.NewItems, &i.ShowSubtitles, &extra,
 		&i.Owner, &i.Code, &i.ownerID}
 	err := scan(append(into, more...)...)
 	i.Extra = json.RawMessage(extra)
@@ -630,15 +681,15 @@ func readItem(tx *sql.Tx, id string) (item, error) {
 // which is how the database says that a Home is inside nothing.
 func writeItem(tx *sql.Tx, i item, number int64) error {
 	_, err := tx.Exec(`INSERT INTO items (id, parent, position, title, subtitle, note,
-			when_done, done_at, due, created, deleted, new_items, show_subtitles, extra, owner, changed)
-		VALUES (?, nullif(?, ''), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			when_done, done_at, due, created, deleted, color, icon, new_items, show_subtitles, extra, owner, changed)
+		VALUES (?, nullif(?, ''), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT (id) DO UPDATE SET parent = excluded.parent, position = excluded.position,
 			title = excluded.title, subtitle = excluded.subtitle, note = excluded.note,
 			when_done = excluded.when_done, done_at = excluded.done_at, due = excluded.due,
-			deleted = excluded.deleted, new_items = excluded.new_items,
+			deleted = excluded.deleted, color = excluded.color, icon = excluded.icon, new_items = excluded.new_items,
 			show_subtitles = excluded.show_subtitles, extra = excluded.extra, changed = excluded.changed`,
 		i.ID, i.Parent, i.Position, i.Title, i.Subtitle, i.Note,
-		i.WhenDone, i.DoneAt, i.Due, i.Created, i.Deleted, i.NewItems, i.ShowSubtitles, string(i.Extra),
+		i.WhenDone, i.DoneAt, i.Due, i.Created, i.Deleted, i.Color, i.Icon, i.NewItems, i.ShowSubtitles, string(i.Extra),
 		i.ownerID, number)
 	return err
 }
@@ -648,7 +699,7 @@ func writeItem(tx *sql.Tx, i item, number int64) error {
 //
 // The query first goes up from each item shared with them, to leave out those
 // inside something deleted. Then it goes down from the rest. A member sees a
-// shared item in the place they gave it.
+// shared item in the place they gave it, or in their Home if that place is gone.
 func newerItems(tx *sql.Tx, userID, since int64) ([]item, error) {
 	rows, err := tx.Query(`WITH RECURSIVE
 		above(start, id) AS (
@@ -673,6 +724,7 @@ func newerItems(tx *sql.Tx, userID, since int64) ([]item, error) {
 	}
 	defer rows.Close()
 	newer := []item{}
+	places := map[string]string{} // for each shared item, the id of where they keep it
 	for rows.Next() {
 		var parent string
 		var position float64
@@ -682,13 +734,27 @@ func newerItems(tx *sql.Tx, userID, since int64) ([]item, error) {
 		}
 		if parent != "" {
 			i.Parent, i.Position = parent, position
+			places[i.ID] = parent
 		}
 		newer = append(newer, i)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
+	home, err := homeOf(tx, userID)
+	if err != nil {
+		return nil, err
+	}
 	for i := range newer {
+		if place, isShared := places[newer[i].ID]; isShared {
+			found, err := leadsHome(tx, userID, home, place)
+			if err != nil {
+				return nil, err
+			}
+			if !found {
+				newer[i].Parent = home
+			}
+		}
 		if newer[i].Code == "" {
 			continue // never shared
 		}

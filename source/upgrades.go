@@ -5,6 +5,7 @@ package main
 // another one instead.
 var upgrades = []string{
 	createVersion1, upgradeToVersion2, upgradeToVersion3, upgradeToVersion4, upgradeToVersion5,
+	upgradeToVersion6,
 }
 
 // Version 1: one list for each person.
@@ -228,4 +229,13 @@ CREATE INDEX items_changed ON items (changed);
 CREATE INDEX shares_item ON shares (item_id);
 CREATE INDEX changes_item ON changes (item_id);
 PRAGMA user_version = 5;
+`
+
+// Version 6: an item can have a color and an icon. The versions of the app from 6 to
+// 11 left the database alone, so from here on the two numbers are not the same: this
+// step came with version 12 of the app.
+const upgradeToVersion6 = `
+ALTER TABLE items ADD COLUMN color TEXT NOT NULL DEFAULT '';
+ALTER TABLE items ADD COLUMN icon TEXT NOT NULL DEFAULT '';
+PRAGMA user_version = 6;
 `

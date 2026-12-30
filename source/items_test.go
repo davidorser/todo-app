@@ -121,6 +121,17 @@ func TestExtraDetailsOnAnItem(t *testing.T) {
 	}
 }
 
+func TestColorAndIcon(t *testing.T) {
+	both, _ := signedIn(t, "david", "ann")
+	david, ann := both[0], both[1]
+	david.sync(0, newList("g", david.home(), "Groceries"))
+	david.shareWith(ann, "ann", "g")
+	david.sync(0, change{"id": "g", "color": "red", "icon": "🛒"})
+	if g := ann.sync(0).get("g"); g.Color != "red" || g.Icon != "🛒" {
+		t.Fatalf("ann sees %+v", g)
+	}
+}
+
 func TestBadRequestsAreRefused(t *testing.T) {
 	browsers, _ := signedIn(t, "david")
 	b := browsers[0]
@@ -137,6 +148,8 @@ func TestBadRequestsAreRefused(t *testing.T) {
 		"empty title":   {{"id": "a", "title": " "}},
 		"long note":     {{"id": "a", "note": strings.Repeat("é", maxNote+1)}},
 		"bad setting":   {{"id": "a", "whenDone": "maybe"}},
+		"bad color":     {{"id": "a", "color": "#ff0000"}},
+		"long icon":     {{"id": "a", "icon": strings.Repeat("x", maxIcon+1)}},
 		"bad due date":  {{"id": "a", "due": "tomorrow"}},
 		"wrong type":    {{"id": "a", "title": 5}},
 		"extra as text": {{"id": "a", "extra": "text"}},
@@ -290,10 +303,11 @@ func TestSharingAList(t *testing.T) {
 	}
 
 	// Only the owner can rename or delete it. Ann gets the true list back.
-	for _, try := range []change{{"title": "Ann's"}, {"deleted": true}, {"newItems": "delete"}, {"whenDone": "done"}} {
+	for _, try := range []change{{"title": "Ann's"}, {"deleted": true}, {"newItems": "delete"}, {"whenDone": "done"},
+		{"color": "red"}, {"icon": "🛒"}, {"subtitle": "x"}, {"due": "2027-01-15"}} {
 		try["id"] = "g"
 		got = ann.sync(got.Rev, try)
-		if g := got.get("g"); !got.Full || g.Title != "Groceries" || g.NewItems != "done" || g.WhenDone != "none" {
+		if g := got.get("g"); !got.Full || g.Title != "Groceries" || g.NewItems != "done" || g.WhenDone != "none" || g.Color+g.Icon+g.Subtitle+g.Due != "" {
 			t.Fatalf("after ann's change %v: %+v", try, g)
 		}
 	}
@@ -427,6 +441,86 @@ func TestSharingGoesDownAndNeverUp(t *testing.T) {
 	}
 }
 
+// Ann keeps two of David's lists inside lists of her own.
+func TestWhereAMemberKeepsAList(t *testing.T) {
+	three, _ := signedIn(t, "david", "ann", "bob")
+	david, ann, bob := three[0], three[1], three[2]
+	makeHouse(david)
+	home := ann.home()
+	ann.sync(0, newList("family", home, "Family"), newList("chores", "family", "Chores"))
+	david.shareWith(ann, "ann", "g")
+	ann.sync(0, change{"id": "g", "parent": "chores"})
+	placeOf := func(id string) string {
+		t.Helper()
+		got := ann.sync(0).get(id)
+		if got == nil {
+			t.Fatalf("ann lost %s", id)
+		}
+		return got.Parent
+	}
+	if place := placeOf("g"); place != "chores" {
+		t.Fatalf("groceries are in %s", place)
+	}
+	// Whoever shares Ann's lists doesn't get David's.
+	ann.shareWith(bob, "bob", "family")
+	if titles := bob.sync(0).titles(); titles != "Chores, Family, To-Do" {
+		t.Fatalf("bob has %s", titles)
+	}
+
+	// Bob deletes what they are in, and Ann hears that they are in her Home now.
+	bob.sync(0, newItem("box", "chores", "Box"))
+	ann.sync(0, change{"id": "g", "parent": "box"})
+	annHas := ann.sync(0)
+	bob.sync(0, change{"id": "box", "deleted": true})
+	if news := ann.sync(annHas.Rev); !news.Full || news.get("milk") == nil || news.get("g").Parent != home {
+		t.Fatalf("ann hears %+v", news)
+	}
+	// The same when she deletes a list further up herself.
+	ann.sync(0, change{"id": "g", "parent": "chores"})
+	annHas = ann.sync(0)
+	if news := ann.sync(annHas.Rev, change{"id": "family", "deleted": true}); !news.Full || news.get("g").Parent != home {
+		t.Fatalf("ann hears %+v", news)
+	}
+	if david.sync(0).get("milk") == nil {
+		t.Fatal("david lost something")
+	}
+
+	// Two lists that end up inside each other must not both vanish.
+	ann.sync(0, change{"id": "family", "deleted": false})
+	david.shareWith(ann, "ann", "paint")
+	ann.sync(0, change{"id": "g", "parent": "family"}, change{"id": "family", "parent": "g"})
+	if place := placeOf("g"); place != home {
+		t.Fatalf("groceries are in %s", place)
+	}
+}
+
+func TestSharingAPartAndThenAll(t *testing.T) {
+	both, _ := signedIn(t, "david", "ann")
+	david, ann := both[0], both[1]
+	makeHouse(david)
+	david.want("", "share", shareRequest{"milk", "ann"}) // one to-do, deep inside
+	if got := ann.sync(0); got.Waiting != 1 {
+		t.Fatalf("ann has %+v", got)
+	}
+	// Before she adds it, she gets all of House. Nothing is waiting any more.
+	david.shareWith(ann, "ann", "house")
+	if got := ann.sync(0); got.Waiting != 0 || got.get("milk").Parent != "g" {
+		t.Fatalf("ann has %+v", got)
+	}
+	// Without House she can still add the milk, and check it off.
+	david.want("", "unshare", shareRequest{"house", "ann"})
+	ann.want("", "add", addRequest{"milk"})
+	got := ann.sync(0, change{"id": "milk", "doneAt": 5})
+	if got.titles() != "Milk, To-Do" || got.get("milk").DoneAt != 5 {
+		t.Fatalf("ann has %+v", got)
+	}
+	// But deleting it is up to David now.
+	ann.sync(0, change{"id": "milk", "deleted": true})
+	if david.sync(0).get("milk") == nil {
+		t.Fatal("ann deleted the milk")
+	}
+}
+
 func TestAnItemCantBeInsideItself(t *testing.T) {
 	browsers, _ := signedIn(t, "david")
 	david := browsers[0]
@@ -548,7 +642,7 @@ func TestUpgradeFromOneListEach(t *testing.T) {
 		s.close()
 	}
 
-	copies, _ := filepath.Glob(filepath.Join(dir, "before-version-5-*.sqlite3"))
+	copies, _ := filepath.Glob(filepath.Join(dir, "before-version-6-*.sqlite3"))
 	if len(copies) != 1 {
 		t.Fatalf("copies of the old database: %v", copies)
 	}
@@ -617,5 +711,31 @@ func TestUpgradeFromSharedLists(t *testing.T) {
 	defer rows.Close()
 	if rows.Next() {
 		t.Fatal("the upgrade left a row that points nowhere")
+	}
+}
+
+func TestUpgradeToColors(t *testing.T) {
+	dir := oldDatabase(t, createVersion1+upgradeToVersion2+upgradeToVersion3+upgradeToVersion4+upgradeToVersion5+`
+		INSERT INTO users (id, name, password, code_hash) VALUES (1, 'david', 'x', '');
+		INSERT INTO items VALUES
+			('home', NULL, 0, 1, 'Home', '', '', 'none', 0, '', 0, 0, 'none', 0, '{}', NULL, 1),
+			('g', 'home', 0, 1, 'Groceries', 'sub', 'note', 'none', 0, '2027-01-15', 5, 0, 'delete', 1, '{"x":1}', 'KQ4M-X7RP', 2),
+			('milk', 'g', 0, 1, 'Milk', '', '', 'delete', 7, '', 6, 0, 'done', 0, '{}', NULL, 3);
+		INSERT INTO shares VALUES (1, 'home', 'owner', 1, NULL, 0);`)
+	s, err := openStore(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.close()
+	checkEverything(t, s, 1, "Groceries (delete)", "Groceries/Milk (delete) done")
+	got, err := s.sync(1, 1, nil) // a browser that has seen change 1
+	if err != nil || got.full || len(got.items) != 2 {
+		t.Fatalf("got %+v, %v", got, err)
+	}
+	want := item{ID: "g", Parent: "home", Title: "Groceries", Subtitle: "sub", Note: "note", WhenDone: "none",
+		Due: "2027-01-15", Created: 5, NewItems: "delete", ShowSubtitles: true, Extra: json.RawMessage(`{"x":1}`),
+		Owner: "david", Code: "KQ4M-X7RP", People: []sharedWith{}, ownerID: 1}
+	if !reflect.DeepEqual(got.items[0], want) {
+		t.Fatalf("got %+v", got.items[0])
 	}
 }

@@ -254,7 +254,9 @@ func sharedLists(tx *sql.Tx, userID int64) ([]foundList, error) {
 		if err != nil {
 			return nil, err
 		}
-		if canSee(path) || !l.Added && !anyDeleted(path) {
+		sees := canSee(path)
+		if sees || !l.Added && !anyDeleted(path) {
+			l.Added = sees // maybe as a part of something else
 			shared = append(shared, l)
 		}
 	}
