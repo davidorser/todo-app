@@ -24,6 +24,7 @@ The number in brackets is the git commit where that version ends. The newest ver
 - **Delete** and **Clear done** ask first. The question says how many items are inside, and who else will lose them. **Undo** still works afterwards.
 - An item that is shared by itself stays under **Done** when it is checked off, even if it is set to be deleted. To delete it, stop sharing it first.
 - **Import** from Google Keep keeps the color of each note, and the web addresses saved with it. It also stores labels, dates and the names of pictures out of sight, so that a later version can use them.
+- **Import** from Microsoft To Do reads due dates, such as the one in "Call mom - Due Tomorrow". A date that it can't read stays in the title.
 
 **Fixed**
 

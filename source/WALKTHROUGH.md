@@ -334,6 +334,8 @@ Headings use the same code. `##` gets depth 2 and `###` gets 3, while ordinary l
 
 **Lists from Microsoft To Do** look different, so `readList` hands them to `readMicrosoftList`. It needs no stack, because a task has only one level of steps: it remembers the last task, and everything up to the next one belongs to it, either as a step or as part of its note. This is a small state machine. `task` and `inStep` say where in the text it is, and each line can change them.
 
+The due date is part of the title there, as in "Call mom - Due Tomorrow". `readDue` takes it off and puts it in the line's `more`, and `addImported` copies all the fields in `more` to the new item. `readDay` reads the other dates. JavaScript could do that by itself with `new Date('Fri, January 15')`, but it guesses: without a year, Chrome takes 2001. So `readDay` only takes what it knows, and `readDue` leaves everything else in the title, where you can see it.
+
 **Regular expressions** are patterns for text, written between slashes. In C you would compare one character after another. `readLine` uses this one to find a heading:
 
 ```js

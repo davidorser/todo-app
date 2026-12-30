@@ -4,7 +4,7 @@ You can bring lists over from Microsoft To Do and Google Keep, or paste any text
 
 | From | How | What comes along |
 |---|---|---|
-| [Microsoft To Do](#from-microsoft-to-do) | Copy and paste, one list at a time | Tasks, steps, notes and check marks |
+| [Microsoft To Do](#from-microsoft-to-do) | Copy and paste, one list at a time | Tasks, steps, notes, due dates and check marks |
 | [Google Keep](#from-google-keep) | One zip file with everything | Checklists, notes, check marks and colors |
 | [Anything else](#from-any-other-text) | Copy and paste, or a text file | Items, items inside others, and check marks |
 
@@ -31,7 +31,11 @@ Nothing changes in the app you import from. If an import isn't what you wanted, 
 * A note stays with its task, with its line breaks.
 * Completed tasks are checked off already.
 * A step of several lines becomes one item for each line.
-* Due dates and the star for important tasks aren't read. If the email has them, they stay in the text.
+* A due date moves from the end of the title to **Due**. "Call mom - Due Tomorrow" becomes "Call mom", due tomorrow.
+  * "Today" and "Tomorrow" count from the day you import, because the text doesn't say when it was made. So import a list on the day you copy it.
+  * Dates such as "Fri, January 15, 2027" and "15 Jan" work too. Without a year, it is the closest one.
+  * Any other date stays in the title, such as 1/5/2027 or one that isn't in English. You can set it in the settings of the item.
+* The star for important tasks isn't read. If the email has it, it stays in the title.
 
 ## From Google Keep
 

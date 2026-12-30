@@ -1753,6 +1753,7 @@ function readMicrosoftList(text) {
         line.parent = task;
       } else {
         task = lines.length;
+        readDue(line);
       }
       lines.push(line);
     } else if (task === -1) {
@@ -1781,6 +1782,63 @@ function readMicrosoftList(text) {
     title = '';
   }
   return { title, lines, problem: tooMany(lines) };
+}
+
+// Microsoft To Do puts the due date at the end of the title: "Call mom - Due Tomorrow".
+// This moves it from there to line.more.due. If it can't read the date, the title stays
+// as it is, so nothing is lost. `line` is an object, so this changes the caller's one,
+// as with a pointer in C.
+function readDue(line) {
+  // .+? takes as little as possible, so that a star at the end is left for the last part.
+  const parts = line.title.match(/^(.*\S)\s+-\s+(?:Due|Overdue),?\s+(.+?)(\s*\u2605)?$/i);
+  if (!parts) {
+    return;
+  }
+  const words = parts[2].toLowerCase();
+  const nearby = ['yesterday', 'today', 'tomorrow'].indexOf(words); // -1 if it is none of them
+  let day = null;
+  if (nearby !== -1) {
+    day = new Date();
+    day.setDate(day.getDate() + nearby - 1);
+    line.fromToday = true;
+  } else {
+    day = readDay(words);
+  }
+  if (day) {
+    line.title = parts[1] + (parts[3] || ''); // parts[3] is undefined without a star
+    line.more = { due: dayText(day) };
+  }
+}
+
+const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+
+// Turns "fri, january 15, 2027" or "fri 15 jan" into a Date, or returns null. It doesn't
+// try 1/5/2027, which is January 5 in America and May 1 in most of Europe.
+function readDay(words) {
+  const text = words.replace(/^(mon|tue|wed|thu|fri|sat|sun)[a-z]*[.,]*\s+/, '');
+  // (?<month>...) gives a part of the pattern a name, to find it in `groups`.
+  const parts = text.match(/^(?<month>[a-z]{3,})\.?\s+(?<day>\d{1,2})(,?\s+(?<year>\d{4}))?$/) ||
+    text.match(/^(?<day>\d{1,2})\.?\s+(?<month>[a-z]{3,})\.?(,?\s+(?<year>\d{4}))?$/);
+  if (!parts) {
+    return null;
+  }
+  const month = MONTHS.indexOf(parts.groups.month.slice(0, 3)); // January is 0, as in C
+  const today = new Date();
+  let year = Number(parts.groups.year || today.getFullYear());
+  if (!parts.groups.year) {
+    // Take the closest one: in December, "jan 5" is next year.
+    const ahead = month - today.getMonth();
+    year += ahead < -6 ? 1 : ahead > 6 ? -1 : 0;
+  }
+  const day = new Date(year, month, Number(parts.groups.day));
+  // February 30 would become March 2, so check that the month is still the same.
+  return month !== -1 && day.getMonth() === month ? day : null;
+}
+
+// Such as "2027-01-15", the way that item.due has it.
+function dayText(day) {
+  const twoDigits = (number) => String(number).padStart(2, '0'); // like %02d
+  return day.getFullYear() + '-' + twoDigits(day.getMonth() + 1) + '-' + twoDigits(day.getDate());
 }
 
 // Whether this is the word "Completed", in any language: a line by itself between an
@@ -1866,8 +1924,12 @@ function importChanged() {
     importName = name;
   }
   const notes = list.lines.filter((line) => line.note).length;
-  const note = 'This makes ' + list.lines.length + (list.lines.length === 1 ? ' item' : ' items') +
-    (notes > 0 ? ', ' + notes + ' with a note.' : '.');
+  const dues = list.lines.filter((line) => line.more?.due).length; // ?. allows for no `more`
+  const note = 'This makes ' + countOf(list.lines.length, 'item') +
+    (notes > 0 ? ', ' + notes + ' with a note' : '') +
+    (dues > 0 ? ', ' + dues + ' with a due date' : '') + '.' +
+    (list.lines.some((line) => line.fromToday) ? ' “Today” and “Tomorrow” in the text count from now. ' +
+      'If you copied it on another day, correct those dates afterwards.' : '');
   $('import-note').textContent = list.problem || (text ? note : '');
 }
 
@@ -1998,7 +2060,7 @@ function addImported(name, setting, lines, more) {
       doneAt: line.box === '[x]' ? Date.now() : 0,
       newItems: line.dot ? setting : settingBelow(setting),
       created: Date.now(),
-      ...line.more, // what else the import knows about it, see keepFields
+      ...line.more, // what else the import knows about it, see readDue and keepFields
     });
     ids.push(item.id);
     state.items.push(item);

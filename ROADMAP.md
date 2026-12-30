@@ -18,7 +18,6 @@ Sizes are rough guesses. Add new ideas at the end of **Later**. When something i
 |---|---|---|
 | Recipes that fill the grocery list | Medium | One button copies the ingredients of WildCard Chili into Groceries. Still open: if two recipes both need onions, does Groceries show one line or two? |
 | Looked-up facts for each item | Large | Each list can have a prompt in plain words, and an LLM uses it to fill in a short subtitle for every item. A movie list might say "give me rotten tomatoes scores", and a gift list "give me the lowest price on amazon, walmart, and bestbuy". Still open: which LLM service, what it may cost each month, how often the facts refresh, and which sites allow their scores or prices to be looked up. |
-| Due dates from Microsoft To Do | Small | **Import** could read them, if the text from **Email list** has them. That still has to be checked. |
 | Search | Small | Find an item in any list. **Find a list** only finds lists that are shared with you. |
 | Example settings files | Small | An example `.env` and `users.txt` in the repository. |
 
