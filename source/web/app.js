@@ -1784,17 +1784,25 @@ function readMicrosoftList(text) {
   return { title, lines, problem: tooMany(lines) };
 }
 
+// Characters that take no space and can't be seen. Programs put them around dates, for
+// example to keep them in order next to Arabic or Hebrew, and they get copied along. A
+// pattern does see them, and then "Due" isn't followed by "Tomorrow". \u200c and \u200d aren't
+// here, because some emoji and languages need them.
+const INVISIBLE = /[\u0000-\u0008\u000e-\u001f\u007f-\u009f\u00ad\u034f\u061c\u180e\u200b\u200e\u200f\u202a-\u202e\u2060-\u206f\ufeff]/g;
+
 // Microsoft To Do puts the due date at the end of the title: "Call mom - Due Tomorrow".
 // This moves it from there to line.more.due. If it can't read the date, the title stays
 // as it is, so nothing is lost. `line` is an object, so this changes the caller's one,
 // as with a pointer in C.
 function readDue(line) {
-  // .+? takes as little as possible, so that a star at the end is left for the last part.
-  const parts = line.title.match(/^(.*\S)\s+-\s+(?:Due|Overdue),?\s+(.+?)(\s*\u2605)?$/i);
+  const title = line.title.replaceAll(INVISIBLE, '');
+  // [-\u2010-\u2015\u2212] is any kind of dash. .+? takes as little as possible, so that a
+  // star at the end is left for the last part.
+  const parts = title.match(/^(.*\S)\s+[-\u2010-\u2015\u2212]\s*(?:Due|Overdue)[,:]?\s+(.+?)(\s*\u2605)?$/i);
   if (!parts) {
     return;
   }
-  const words = parts[2].toLowerCase();
+  const words = parts[2].toLowerCase().replaceAll(/\s+/g, ' ');
   const nearby = ['yesterday', 'today', 'tomorrow'].indexOf(words); // -1 if it is none of them
   let day = null;
   if (nearby !== -1) {
