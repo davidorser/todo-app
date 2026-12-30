@@ -4,7 +4,7 @@ What changed in each version of the to-do app, newest first. Every change to the
 
 The number in brackets is the git commit where that version ends. The newest version has only a link to its pull request, which shows the commit once it is merged. [DOCKER.md](DOCKER.md#update-it) explains how to update, and how to go back to an older version.
 
-## Version 8: clearer choices, and arrows on the left
+## Version 10: clearer choices, and arrows on the left
 
 30 December 2026 ([PR 11](https://github.com/davidorser/todo-app/pull/11))
 
@@ -17,9 +17,44 @@ The number in brackets is the git commit where that version ends. The newest ver
 
 - Nothing to prepare. The database layout is the same as in version 5. Reload pages that are still open.
 
+## Version 9: notes
+
+30 December 2026 (`ffc3098`, [PR 12](https://github.com/davidorser/todo-app/pull/12))
+
+**Added**
+
+- Every item and list can have a note of up to 10,000 characters, for longer text such as cooking steps. Write it in the item's **Settings**. It shows when you open the item, with its line breaks.
+- An item with a note has a page icon on its row, in place of the list icon. Both open the item.
+- Two people can change the same note at once. If they change different lines, both changes stay. If they change the same line, both versions stay, one below the other.
+
+**Changed**
+
+- After you open an item, one press of Tab goes to the **Add** box. The cursor no longer jumps there by itself when you save an item's settings or make a new list.
+- The list icon is lighter on items with nothing inside. It still opens them, so that you can add things.
+- **Import** keeps the notes from Microsoft To Do as notes, exactly as they were written.
+
+**Before you update**
+
+- Nothing to prepare. The database layout is the same as in version 5. Reload pages that are still open to see notes.
+
+## Version 8: import a list from text
+
+30 December 2026 (`db967e1`, [PR 10](https://github.com/davidorser/todo-app/pull/10))
+
+**Added**
+
+- **Import**, below **+ New list**, makes a new list from text that you paste or take from a text file. Each line becomes an item. Before you create the list, the page says how many items it will have, and you can still change the text.
+- Items can go inside others, be checked off already, or stand below headings. [README.md](README.md#import-a-list) shows the format, and so does the form itself.
+- Import also reads the text that Microsoft To Do makes with **Email list**. Steps go inside their task, and completed tasks are checked off already.
+- One import can have up to 1,000 items of up to 500 characters each. If something doesn't fit, the page says which line and imports nothing.
+
+**Before you update**
+
+- Nothing to prepare. The database layout is the same as in version 5. Reload pages that are still open to get the new button.
+
 ## Version 7: changes show up at once
 
-30 December 2026 ([PR 8](https://github.com/davidorser/todo-app/pull/8))
+30 December 2026 (`7480da7`, [PR 8](https://github.com/davidorser/todo-app/pull/8))
 
 **Changed**
 
@@ -33,7 +68,7 @@ The number in brackets is the git commit where that version ends. The newest ver
 
 ## Version 6: lists inside lists
 
-29 December 2026 ([PR 6](https://github.com/davidorser/todo-app/pull/6))
+29 December 2026 (`7fb35fd`, [PR 6](https://github.com/davidorser/todo-app/pull/6))
 
 **Added**
 
@@ -43,7 +78,7 @@ The number in brackets is the git commit where that version ends. The newest ver
 - The gear icon on each row opens the item's settings: what checking it off does, what new items inside it start with, and what it is inside.
 - With a mouse, drag any row to another place. This also works between the lists on the left and the open list, and into the middle of another row to put it inside. On a touch screen, press **Arrange** first to get a handle on each row. The handles also work with the up and down keys. Moving something to another list can be undone.
 - If moving something means that more people can see it, the settings name them before you save. After dragging, the Undo bar does.
-- [QUICKSTART.md](QUICKSTART.md), with `todo-copy.sh` to make a test copy with your own lists, and `todo-update.sh` to back up and update the live app.
+- [QUICKTEST.md](QUICKTEST.md), called `QUICKSTART.md` at the time, with `todo-copy.sh` to make a test copy with your own lists, and `todo-update.sh` to back up and update the live app.
 
 **Changed**
 
@@ -61,7 +96,7 @@ The number in brackets is the git commit where that version ends. The newest ver
 
 ## Version 5: one structure for everything
 
-29 December 2026 ([PR 4](https://github.com/davidorser/todo-app/pull/4))
+29 December 2026 (`445fcef`, [PR 4](https://github.com/davidorser/todo-app/pull/4))
 
 This version changes how everything is stored, to make room for lists inside lists, notes, subtitles and due dates. The page looks almost the same for now.
 
@@ -90,7 +125,7 @@ This version changes how everything is stored, to make room for lists inside lis
 
 ## Version 4: a better way to switch lists
 
-28 December 2026 ([PR 3](https://github.com/davidorser/todo-app/pull/3))
+28 December 2026 (`8090f92`, [PR 3](https://github.com/davidorser/todo-app/pull/3))
 
 **Changed**
 

@@ -17,6 +17,11 @@ const CHECK_STREAM_MS = 3000;
 const SYNC_DELAY_MS = 300;
 const ASK_LIMIT_MS = 20000; // give up on a request after this
 const MAX_CHANGES = 200; // the most the server takes at once
+const MAX_SEND = 700000; // the same in characters, see maxBody in server.go
+const MAX_TITLE = 500; // the longest title the server takes, see items.go
+const MAX_NOTE = 10000; // the longest note, also in index.html
+const MAX_IMPORT = 1000; // the most items in one imported list
+const MAX_IMPORT_DEPTH = 40; // a little less than maxDepth in items.go
 
 // What the server's error codes mean in words.
 const PROBLEMS = {
@@ -32,6 +37,7 @@ const PROBLEMS = {
   cannot_move: 'Only its owner can move that there.',
   no_list: 'You can\u2019t do that any more, because this list has changed.',
   not_saved: 'This list isn\u2019t saved on the server yet. Check your connection and try again.',
+  not_text: 'That file isn\u2019t plain text, or it is too big. If it is a document, copy its text and paste it here.',
   unreachable: 'Can\u2019t reach the server. Check your connection and try again.',
 };
 
@@ -48,7 +54,7 @@ let needsSignIn = false;
 let firstTime = false; // the sign-in form is asking for a new password
 let offline = false;
 let outdated = false; // the server is newer than this page
-let panel = ''; // the form that covers the to-dos: 'edit', 'share', 'find' or ''
+let panel = ''; // the form that covers the to-dos: 'edit', 'import', 'share', 'find' or ''
 let panelItemId = ''; // the id of the item in that form, or '' for a new list
 let editingId = ''; // the id of the item whose title is being edited, or ''
 let arranging = false; // each row has a handle to move it by
@@ -57,6 +63,8 @@ let choosingList = false; // a phone is showing all lists instead of one
 let foundLists = null; // the lists found by the last search, or null while it runs
 let foundText = ''; // what that search was for
 let waiting = 0; // how many lists others have shared with us that we haven't added
+let importFile = ''; // the name of the file that was chosen for an import, or ''
+let importName = ''; // the list name that the page filled in by itself, or ''
 let listToShow = ''; // the id of a list to show as soon as the server has sent it
 let undoSteps = []; // what Undo has to put back, see offerUndo
 let undoShow = ''; // the id of an item that Undo should open again, or ''
@@ -196,6 +204,8 @@ function blankItem(id, owner) {
     code: '', // the server makes one when the item is first shared
     people: [], // the others it is shared with, as { name, addedBy }
     unsent: {}, // the fields that the server doesn't have yet
+    // `noteBefore` is here too while a changed note is in there. It is the note that
+    // the change started from.
   };
 }
 
@@ -213,6 +223,12 @@ function newItem(parent, title, whenDone, newItems) {
   return item;
 }
 
+// What new items start with one level further down. The rule passes on to the next
+// level, but dots stop here.
+function settingBelow(setting) {
+  return setting === 'none' ? 'done' : setting;
+}
+
 // The position that puts something above everything else in there.
 function topOf(parent) {
   const positions = itemsIn(parent).map((item) => item.position);
@@ -222,6 +238,9 @@ function topOf(parent) {
 // Every change to an item goes through here, so that the server hears about it.
 // Object.assign copies the fields of the second object into the first.
 function change(item, fields) {
+  if ('note' in fields && !('note' in item.unsent)) {
+    item.noteBefore = item.note; // the server gets only the difference, see withNoteEdit
+  }
   Object.assign(item, fields);
   Object.assign(item.unsent, fields);
 }
@@ -430,7 +449,7 @@ async function sync() {
     page: PAGE_VERSION,
     user: user,
     since: state.rev,
-    changes: sent,
+    changes: sent.map(withNoteEdit),
   });
 
   // The app kept running during that await, so things may have changed.
@@ -511,11 +530,51 @@ function hearSignal(event) {
 // request. An item can't arrive before the one it is inside, so outer ones go first.
 function unsentChanges() {
   const byId = itemsById();
-  return state.items
+  const all = state.items
     .filter(isUnsent)
     .sort((a, b) => depthOf(a, byId) - depthOf(b, byId))
     .slice(0, MAX_CHANGES)
     .map((item) => ({ id: item.id, ...item.unsent }));
+  // Long notes can make that too much. What is left goes with the next request.
+  let size = 0;
+  let count = 0;
+  while (count < all.length && (count === 0 || size < MAX_SEND)) {
+    size += JSON.stringify(all[count]).length;
+    count++;
+  }
+  return all.slice(0, count);
+}
+
+// Puts only the changed lines of a note in a change, so that the server can keep what
+// others changed in it meanwhile. An item that is new to the server has 'created' in
+// its change, and sends the whole note, because there is nothing to compare it with.
+function withNoteEdit(fields) {
+  const before = findItem(fields.id).noteBefore;
+  if (!('note' in fields) || 'created' in fields || before === undefined) {
+    return fields;
+  }
+  const { note, ...others } = fields; // `others` gets all fields but the note
+  return before === note ? others : { ...others, noteEdit: noteEdit(before, note) };
+}
+
+// Finds the lines that differ between two texts. It skips those that are equal at the
+// start and at the end, but takes one more on each side, so that the server can find
+// the place. The '\n' at both ends stands for the start and the end of the note.
+// editBetween in notes.go does the same in Go.
+function noteEdit(before, after) {
+  const old = ['\n', ...before.split('\n'), '\n'];
+  const now = ['\n', ...after.split('\n'), '\n'];
+  let start = 0;
+  while (start + 2 < Math.min(old.length, now.length) && old[start + 1] === now[start + 1]) {
+    start++;
+  }
+  let oldEnd = old.length - 1;
+  let newEnd = now.length - 1;
+  while (Math.min(oldEnd, newEnd) - 1 > start && old[oldEnd - 1] === now[newEnd - 1]) {
+    oldEnd--;
+    newEnd--;
+  }
+  return { at: start, old: old.slice(start, oldEnd + 1), new: now.slice(start, newEnd + 1) };
 }
 
 // A Map finds an item by its id at once, where findItem has to search them all.
@@ -548,6 +607,13 @@ function mergeReply(reply, sent) {
     for (const name in fields) { // visits the names of the fields
       if (item && item.unsent[name] === fields[name]) {
         delete item.unsent[name];
+      }
+    }
+    if (item && 'note' in fields) {
+      if ('note' in item.unsent) {
+        item.noteBefore = fields.note; // it changed again since
+      } else {
+        delete item.noteBefore;
       }
     }
   }
@@ -590,7 +656,7 @@ function sendAllAgain() {
       continue;
     }
     // This takes the fields named on the left out of a copy, and leaves the rest.
-    const { id, owner, code, people, unsent, deleted, ...fields } = item;
+    const { id, owner, code, people, unsent, noteBefore, deleted, ...fields } = item;
     item.unsent = { ...fields, ...unsent };
   }
 }
@@ -620,6 +686,7 @@ function render() {
   }
   $('app').hidden = !signedIn || panel !== '';
   $('edit-form').hidden = !signedIn || panel !== 'edit';
+  $('import-form').hidden = !signedIn || panel !== 'import';
   $('share-form').hidden = !signedIn || panel !== 'share';
   $('find-form').hidden = !signedIn || panel !== 'find';
   $('lists').hidden = !signedIn;
@@ -664,6 +731,10 @@ function render() {
   $('go-up').textContent = '\u2039 ' + (above ? above.title : 'All lists');
   $('go-up').classList.toggle('to-lists', !above); // see style.css
 
+  $('note-section').hidden = !open || !open.note;
+  $('note-text').textContent = open ? open.note : '';
+  $('edit-note').hidden = !open || !mayEdit(open);
+
   // A form covers the rows, so there is no need to draw them then.
   const inside = (panel === '' && open && tree.get(open.id)) || [];
   const doneCount = inside.filter(isDone).length;
@@ -674,7 +745,8 @@ function render() {
 
   $('done-section').hidden = doneCount === 0;
   $('count').textContent = inside.length > 0 ? describeInside(open.id, tree) : '';
-  $('empty').hidden = inside.length > doneCount;
+  // An item with only a note, such as a recipe, isn't empty.
+  $('empty').hidden = inside.length > doneCount || (inside.length === 0 && Boolean(open && open.note));
   $('empty').textContent = doneCount > 0
     ? 'All done.'
     : 'Nothing here yet. Type something above and press Add.';
@@ -941,7 +1013,14 @@ function makeRow(item, depth, tree) {
     if (mayEdit(item)) {
       row.append(makeIcon('settings', 'Settings', item, () => openEditForm(item.id)));
     }
-    row.append(makeIcon('open', 'Open', item, () => showItem(item.id)));
+    if (item.note) {
+      row.append(makeIcon('open-note', 'Open, has a note', item, () => showItem(item.id)));
+    } else if (hasInside) {
+      row.append(makeIcon('open', 'Open', item, () => showItem(item.id)));
+    } else {
+      // Two classes. The second one makes the icon lighter.
+      row.append(makeIcon('open nothing-inside', 'Open, to add items inside', item, () => showItem(item.id)));
+    }
     if (mayDelete(item)) {
       row.append(makeIcon('remove', 'Delete', item, () => deleteItem(item.id)));
     }
@@ -1101,9 +1180,15 @@ function showItem(id) {
   saveState();
   render();
   window.scrollTo(0, 0);
-  // Focusing something that isn't on the screen does nothing.
-  focusCurrentList();
-  $('go-up').focus({ preventScroll: true });
+  scrollToCurrentList();
+  readyToAdd();
+}
+
+// Puts the keyboard focus on the form around the Add box, but not in the box. So the
+// next Tab goes into the box, and no keyboard pops up on a phone. Focusing something
+// that isn't on the screen does nothing.
+function readyToAdd() {
+  $('add-form').focus({ preventScroll: true });
 }
 
 // Opens what the open item is inside. For a list, that is the screen with all
@@ -1152,6 +1237,8 @@ function openEditForm(id) {
   $('name-field').hidden = Boolean(item); // an item's title is edited at the top
   $('item-name').required = !item;
   $('item-name').value = '';
+  $('item-note').value = item ? item.note : '';
+  $('item-note').defaultValue = $('item-note').value; // see readNote
   $('when-done').value = item ? item.whenDone : 'none';
   $('new-items').value = item ? item.newItems : 'done';
   // To-dos with nothing inside have no use for the rule for new items.
@@ -1166,6 +1253,24 @@ function openEditForm(id) {
     focusTitle(id);
   } else {
     $('item-name').focus();
+  }
+}
+
+// Opens the settings with the cursor in the note.
+function editNote() {
+  openEditForm(state.current);
+  const box = $('item-note');
+  box.focus();
+  box.setSelectionRange(box.value.length, box.value.length); // at the end
+}
+
+// Adds the note in the form to `fields`, if it was changed. defaultValue is what
+// openEditForm put in the box. Someone else may have changed the note since then, and
+// saving only other settings must not put the old one back.
+function readNote(fields) {
+  const box = $('item-note');
+  if (box.value !== box.defaultValue) {
+    fields.note = box.value.trim();
   }
 }
 
@@ -1234,6 +1339,9 @@ function saveEditForm() {
       return;
     }
     const added = newItem(place.id, title, 'none', $('new-items').value);
+    const fields = {};
+    readNote(fields);
+    change(added, fields);
     state.items.push(added);
     state.current = added.id;
   }
@@ -1241,11 +1349,12 @@ function saveEditForm() {
   panel = '';
   dataChanged();
   scrollToCurrentList();
-  $('new-item').focus();
+  readyToAdd();
 }
 
 function saveSettings(item, place) {
   const fields = { whenDone: $('when-done').value };
+  readNote(fields);
   const moves = place && place.id !== item.parent && mayMove(item, place);
   if (moves) {
     Object.assign(fields, fieldsForMove(item, place.id, topOf(place.id)));
@@ -1260,7 +1369,12 @@ function saveSettings(item, place) {
   }
   const viewers = moves ? newViewers(item, place) : [];
   const step = undoStep(item, fields);
+  const oldNote = $('item-note').defaultValue;
+  const noteIsNewer = item.note !== oldNote;
   change(item, fields);
+  if ('note' in fields && noteIsNewer) {
+    item.noteBefore = oldNote; // what we changed is the note from before that
+  }
   if (moves) {
     offerMoveUndo(item, step, viewers);
   }
@@ -1275,6 +1389,285 @@ function setNewItems(item, setting) {
     }
   }
   change(item, { newItems: setting });
+}
+
+// ---- Importing a list ----
+
+// Turns text into a list. index.html explains the format to the user. This only
+// reads the text and changes nothing. It returns an object with:
+//   title    the name of the list, or '' if the text has none
+//   lines    one object for each item, see below
+//   problem  why it can't be imported, or ''
+function readList(text) {
+  if (/^\s*[\u2b1c\u25ef\u2705\u2714]/m.test(text)) { // m: ^ fits at every line's start
+    return readMicrosoftList(text);
+  }
+  let title = '';
+  const lines = [];
+  // The lines that the next one could be inside, as positions in `lines`. This
+  // array is used as a stack: push adds to its end, and pop takes that off again.
+  const above = [];
+  const rows = text.split('\n');
+  for (let i = 0; i < rows.length; i++) {
+    const line = readLine(rows[i]);
+    if (!line.title) {
+      continue; // an empty line, or only dashes
+    }
+    if (line.title.length > MAX_TITLE) {
+      return { title, lines, problem: tooLong(i) };
+    }
+    if (line.depth === 1 && !title && lines.length === 0) {
+      title = line.title;
+      continue;
+    }
+    // Leave everything that isn't further to the left than this line.
+    while (above.length > 0 && lines[above[above.length - 1]].depth >= line.depth) {
+      above.pop();
+    }
+    if (above.length >= MAX_IMPORT_DEPTH) {
+      return { title, lines, problem: 'Line ' + (i + 1) + ' is inside too many others.' };
+    }
+    line.parent = above.length > 0 ? above[above.length - 1] : -1;
+    above.push(lines.length);
+    lines.push(line);
+  }
+  return { title, lines, problem: tooMany(lines) };
+}
+
+function tooMany(lines) {
+  return lines.length > MAX_IMPORT
+    ? 'That is ' + lines.length + ' items, and one list can take ' + MAX_IMPORT + '. Split it into smaller ones.'
+    : '';
+}
+
+// Reads the text that Microsoft To Do makes with "Email list". It returns the same
+// as readList. Every task starts with an empty square or a check mark, and its steps
+// are the same but further to the right:
+//
+//	Drinks
+//
+//	[] Huapala
+//	        [] Add ice
+//	        Notes: 1 oz gin
+//	Lemon twist
+//
+//	Completed
+//	[x] Cider
+//
+// Only the first line of a note is moved to the right. So a line without a mark
+// belongs to whatever came before it: a note, or a step of several lines. Those lines
+// become steps of their own.
+function readMicrosoftList(text) {
+  let title = '';
+  const lines = [];
+  let task = -1; // the position in `lines` of the last task
+  let inStep = false; // the last mark was a step's, and no note has started since
+  let completed = false; // the heading for the completed tasks has been found
+  const rows = text.split('\n');
+  for (let i = 0; i < rows.length; i++) {
+    const words = rows[i].trim();
+    // Some of the marks are followed by \ufe0f, which asks for the colored picture.
+    const mark = words.match(/^([\u2b1c\u25ef\u2705\u2714])\ufe0f?\s*/);
+    if (mark) {
+      const line = {
+        title: withoutBullet(words.slice(mark[0].length)),
+        note: '',
+        parent: -1,
+        dot: false,
+        box: '\u2705\u2714'.includes(mark[1]) ? '[x]' : '',
+      };
+      if (!line.title) {
+        continue;
+      }
+      if (line.title.length > MAX_TITLE) {
+        return { title, lines, problem: tooLong(i) };
+      }
+      inStep = task !== -1 && /^\s/.test(rows[i]);
+      if (inStep) {
+        line.parent = task;
+      } else {
+        task = lines.length;
+      }
+      lines.push(line);
+    } else if (task === -1) {
+      title = title || words; // the first line that isn't empty
+    } else if (!completed && isCompletedHeading(rows, i)) {
+      completed = true;
+    } else if (inStep && !/^\s+Notes:/.test(rows[i])) {
+      if (words.length > MAX_TITLE) {
+        return { title, lines, problem: tooLong(i) };
+      }
+      if (withoutBullet(words)) {
+        lines.push({ title: withoutBullet(words), note: '', parent: task, dot: false, box: '' });
+      }
+    } else {
+      inStep = false;
+      lines[task].note += rows[i].replace(/^\s+Notes:\s*/, '') + '\n';
+    }
+  }
+  for (const line of lines) {
+    line.note = line.note.trim(); // without the empty lines around it
+    if (line.note.length > MAX_NOTE) {
+      return { title, lines, problem: 'The note of ' + line.title + ' is too long. A note can have ' + MAX_NOTE + ' characters.' };
+    }
+  }
+  if (title.length > MAX_TITLE) {
+    title = '';
+  }
+  return { title, lines, problem: tooMany(lines) };
+}
+
+// Whether this is the word "Completed", in any language: a line by itself between an
+// empty one and the first task that is done.
+function isCompletedHeading(rows, i) {
+  return rows[i - 1].trim() === '' && /^\u2705/.test(rows[i + 1] || '');
+}
+
+function tooLong(row) {
+  return 'Line ' + (row + 1) + ' is too long. An item can have ' + MAX_TITLE + ' characters.';
+}
+
+// Takes off a dash, star or round bullet (\u2022) at the start. A line of nothing but
+// dashes and the like becomes ''. \u0085 is a rare line break that only the server
+// counts as a space, and it refuses a title of only spaces.
+function withoutBullet(text) {
+  return /^[-*+=_#\u2022\u0085\s]*$/.test(text) ? '' : text.replace(/^[-*+\u2022]\s+/, '');
+}
+
+// Reads one line of the text. The patterns between slashes are regular expressions.
+// In them, ^ is the start of the line, \s a space or tab, + "one or more" and
+// {1,6} "one to six". `match` gives null if the text doesn't fit the pattern.
+function readLine(row) {
+  const line = {
+    title: row.trim(), // without the spaces around it
+    note: '', // only readMicrosoftList finds any
+    depth: 0, // how far to the right it is
+    parent: -1, // the position in `lines` of the line it is inside, or -1
+    dot: false, // it gets no checkbox, whatever the others get
+    box: '', // '[ ]', '[x]' or '' for neither
+  };
+  const hashes = line.title.match(/^(#{1,6})\s+/);
+  if (hashes) {
+    // hashes[0] is all that fits the pattern, and hashes[1] the part in brackets.
+    line.title = line.title.slice(hashes[0].length);
+    line.dot = true;
+    line.depth = hashes[1].length;
+  } else {
+    // At least 10, so that it is further to the right than any heading.
+    line.depth = 10 + row.replaceAll('\t', '    ').search(/\S/); // the first non-space
+    line.title = withoutBullet(line.title);
+    const box = line.title.match(/^\[([ xX]?)\](\s+|$)/);
+    if (box) {
+      line.title = line.title.slice(box[0].length);
+      line.box = box[1].toLowerCase() === 'x' ? '[x]' : '[ ]';
+    }
+  }
+  line.title = withoutBullet(line.title); // "- [ ] -" is nothing either
+  return line;
+}
+
+function openImportForm() {
+  openPanel('import', '');
+  importFile = '';
+  importName = '';
+  $('import-text').value = '';
+  $('import-file').value = '';
+  $('import-name').value = '';
+  $('import-items').value = 'done';
+  importChanged();
+  render();
+  $('import-text').focus();
+}
+
+// Says what the text would become, and fills in the name unless someone typed one.
+function importChanged() {
+  const text = $('import-text').value;
+  const list = readList(text);
+  const name = list.title || importFile;
+  if ($('import-name').value === importName) {
+    $('import-name').value = name;
+    importName = name;
+  }
+  const notes = list.lines.filter((line) => line.note).length;
+  const note = 'This makes ' + list.lines.length + (list.lines.length === 1 ? ' item' : ' items') +
+    (notes > 0 ? ', ' + notes + ' with a note.' : '.');
+  $('import-note').textContent = list.problem || (text ? note : '');
+}
+
+// Puts the text of the chosen file in the box, where it can still be changed. The
+// file is not sent anywhere: the browser reads it.
+async function readImportFile() {
+  const file = $('import-file').files[0];
+  if (!file) {
+    return;
+  }
+  showProblem('');
+  let text = '';
+  try {
+    // Don't even open something huge, such as a video.
+    text = file.size > 1000000 ? '\0' : await file.text();
+  } catch {
+    text = '\0';
+  }
+  // Text has no zero bytes, but pictures and Word documents do.
+  if (text.includes('\0')) {
+    $('import-file').value = '';
+    showProblem('not_text');
+    return;
+  }
+  importFile = file.name.replace(/\.[^.]*$/, ''); // without .txt at the end
+  $('import-text').value = text;
+  importChanged();
+}
+
+function saveImport() {
+  const list = readList($('import-text').value);
+  const name = $('import-name').value.trim();
+  if (list.problem || list.lines.length === 0) {
+    $('import-text').focus(); // the note below it says what is wrong
+    return;
+  }
+  if (!name) {
+    $('import-name').value = ''; // spaces only
+    $('import-name').focus();
+    return;
+  }
+  state.current = addImported(name, $('import-items').value, list.lines);
+  panel = '';
+  dataChanged();
+  scrollToCurrentList();
+  window.scrollTo(0, 0);
+}
+
+// Makes the list and its items, and returns the id of the list. `setting` is the
+// whenDone for its items.
+function addImported(name, setting, lines) {
+  const list = newItem(state.home, name, 'none', setting);
+  state.items.push(list);
+  const ids = []; // the id of the item made from each line
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    let whenDone = setting;
+    if (line.dot) {
+      whenDone = 'none';
+    } else if (line.box && setting === 'none') {
+      whenDone = 'done';
+    }
+    const item = blankItem(newId(), state.user);
+    change(item, {
+      parent: line.parent === -1 ? list.id : ids[line.parent],
+      position: i,
+      title: line.title,
+      note: line.note,
+      whenDone: whenDone,
+      doneAt: line.box === '[x]' ? Date.now() : 0,
+      newItems: line.dot ? setting : settingBelow(setting),
+      created: Date.now(),
+    });
+    ids.push(item.id);
+    state.items.push(item);
+  }
+  return list.id;
 }
 
 // ---- Sharing lists ----
@@ -1762,9 +2155,7 @@ $('add-form').addEventListener('submit', (event) => {
   const title = $('new-item').value.trim();
   const open = findShown(state.current);
   if (title && open) {
-    // The rule for new items passes on to the next level, but dots stop here.
-    const next = open.newItems === 'none' ? 'done' : open.newItems;
-    state.items.push(newItem(open.id, title, open.newItems, next));
+    state.items.push(newItem(open.id, title, open.newItems, settingBelow(open.newItems)));
     dataChanged();
     $('new-item').value = '';
   }
@@ -1794,10 +2185,20 @@ $('arrange-lists').addEventListener('click', toggleArranging);
 $('edit-item').addEventListener('click', () => openEditForm(state.current));
 $('cancel-edit').addEventListener('click', closePanel);
 $('delete-item').addEventListener('click', () => deleteItem(panelItemId));
+$('edit-note').addEventListener('click', editNote);
 $('place').addEventListener('change', placeChanged);
 $('edit-form').addEventListener('submit', (event) => {
   event.preventDefault();
   saveEditForm();
+});
+
+$('import-list').addEventListener('click', openImportForm);
+$('cancel-import').addEventListener('click', closePanel);
+$('import-text').addEventListener('input', importChanged);
+$('import-file').addEventListener('change', readImportFile);
+$('import-form').addEventListener('submit', (event) => {
+  event.preventDefault();
+  saveImport();
 });
 
 $('share-list').addEventListener('click', openShareForm);
@@ -1865,6 +2266,7 @@ setInterval(syncIfVisible, SYNC_EVERY_MS);
 setInterval(checkStream, CHECK_STREAM_MS);
 
 render();
+readyToAdd();
 sync();
 checkStream();
 

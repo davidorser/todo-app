@@ -20,6 +20,7 @@ If you think in FIRST Robotics terms, the page is like the driver station and th
 | `live.go` | Tells every open page at once that something changed |
 | `store.go` | Opens the database, and keeps accounts and sign-ins |
 | `items.go` | Saves and reads items, and holds the rules for who may change what |
+| `notes.go` | Changes a note line by line, so that two people can work on it at once |
 | `sharing.go` | Shares lists, and finds them |
 | `upgrades.go` | The layout of the database, and the steps from each version to the next |
 | `people.go` | Reads `users.txt` |
@@ -69,6 +70,7 @@ The structs worth knowing:
 | `item` | `items.go` | A to-do, a list, or anything else on a line. Its `Parent` field says which item it is inside |
 | `news` | `items.go` | What `sync` returns: the items a browser hasn't seen |
 | `step` | `items.go` | One item on the way up from an item to the top |
+| `noteEdit` | `notes.go` | Some lines of a note, before and after a change |
 | `sharedWith` | `sharing.go` | One person an item is shared with |
 | `foundList` | `sharing.go` | One search result, for "Find a list" |
 | `user` | `store.go` | One account in the database |
@@ -153,6 +155,8 @@ function change(item, fields) {
   Object.assign(item.unsent, fields);
 }
 ```
+
+(The real one also remembers the old text of a note, see [Two people, one note](#two-people-one-note).)
 
 `Object.assign` copies every field of the second object into the first. So `change(item, { title: 'Oat milk' })` sets the title, and also puts it in the bag to send. `for (const name in fields)` visits the names, and `item[name]` is the field with that name. C++ has nothing like it, because field names are gone after compiling. Go's nearest thing is a `map`, which is what `fieldsOf` in `items.go` makes.
 
@@ -266,7 +270,33 @@ Items can go inside items inside items, up to 50 deep.
 
 An item also has `newItems`, the `whenDone` that new items inside it start with. `toggleItem` in `app.js` does the rest.
 
-Some fields are there for later and nothing on the page uses them yet: `subtitle`, `showSubtitles`, `note`, `due` and `extra`.
+Some fields are there for later and nothing on the page uses them yet: `subtitle`, `showSubtitles`, `due` and `extra`.
+
+A `note` is one long text, with `\n` for each new line as in C. HTML treats a line break like a space, so `style.css` has `white-space: pre-wrap` for the note, which means "show it as it is typed". The page puts the text there with `textContent`, never as HTML. Otherwise a note with `<script>` in it could run as a program in the browser of everyone on the list.
+
+## Two people, one note
+
+For most fields, the last change wins. For a long note that would be bad: if you fix a line at the top while someone else adds one at the bottom, one of you would lose your work. So the page sends only the lines that changed. It is the same idea as `diff` and `patch`, or merging in git.
+
+Say the note is `gin`, `lime`, `ice`, and you change `lime` to `lemon`. `noteEdit` in `app.js` compares the two texts and sends this:
+
+```json
+{ "at": 1, "old": ["gin", "lime", "ice"], "new": ["gin", "lemon", "ice"] }
+```
+
+It skips lines from the start while they are equal, and then from the end. What is left in the middle is the change, plus one equal line on each side, so that the server can find the place. At the very start or end of the note there is no such line, so `"\n"` stands in for it.
+
+`applyTo` in `notes.go` then makes the change in the note as it is now:
+
+1. **It finds the old lines,** even if they have moved up or down, and puts the new ones in their place.
+2. **It finds the new lines there already.** The browser sent the change twice, because the first reply got lost. Nothing to do.
+3. **It finds neither,** because someone else changed the same lines. It keeps both versions, one below the other.
+
+It has two limits. If a note repeats the same three lines, and someone else moved them at that moment, the change can land on the wrong copy. And if two changes together make a note longer than 10,000 characters, the server refuses the second one.
+
+To compare, the page needs the note from before your change. `change` keeps it in `item.noteBefore` until the server has the new one, which also works if you were offline for a day.
+
+Two things in this Go code are new. `slices.Concat(lines[:at], with, lines[at+count:])` joins three slices into a new one, where C would need a `malloc` and three `memcpy`. And `replace` is a function inside a function. It can use `lines` from the function around it, like a C++ lambda that starts with `[&]`.
 
 ## Moving an item
 
@@ -278,6 +308,37 @@ A mouse can drag any row. A finger needs the handles that **Arrange** shows, bec
 - **Finding the place.** `markPlace` asks the browser which row is under the pointer. The top quarter of a row means above it, the bottom quarter means below it, and the middle means inside it. `placeItem` works out the new `parent` and `position`. Positions are fractions, so an item between 3 and 4 gets 3.5 and no other item has to change. Every number in JavaScript is a C `double`, so this could only run out after about 50 moves into the same gap.
 
 `mayMove` first checks two things: an item can't go inside itself, and only its owner can take something out of a shared list. The server checks both again, in `mayChange`.
+
+## Importing a list
+
+**Import** turns text into items. All of it runs in the page, in `app.js`. The server isn't involved: it gets the new items through `sync`, as if you had typed them one by one very quickly.
+
+1. **`readImportFile`** reads the file you choose and puts its text in the box. `await file.text()` is like `fopen` and `fread` in one call. A page can only read a file that you picked yourself.
+2. **`readList`** goes through the text and returns an array with one object for each item. It changes nothing, so `importChanged` can run it at every key press to count the items.
+3. **`addImported`** makes the real items when you press **Create list**.
+
+**A stack finds what each line is inside.** Every line has a `depth`, which says how far to the right it starts. `above` holds the lines that the next one could be inside. For each new line, the ones that aren't further to the left are taken off, and whatever is then on top is the parent:
+
+| Line | `above` before it | Taken off | Inside |
+|---|---|---|---|
+| `Tent` | empty | | the list itself |
+| `    Poles` | Tent | | Tent |
+| `    Pegs` | Tent, Poles | Poles | Tent |
+| `Stove` | Tent, Pegs | Pegs, Tent | the list itself |
+
+JavaScript has no separate stack type. Any array can do it, with `push` and `pop`. C++ has `std::stack` for the same job.
+
+Headings use the same code. `##` gets depth 2 and `###` gets 3, while ordinary lines start at 10. So a line is always inside the heading above it, and a new heading ends the one before.
+
+**Lists from Microsoft To Do** look different, so `readList` hands them to `readMicrosoftList`. It needs no stack, because a task has only one level of steps: it remembers the last task, and everything up to the next one belongs to it, either as a step or as part of its note. This is a small state machine. `task` and `inStep` say where in the text it is, and each line can change them.
+
+**Regular expressions** are patterns for text, written between slashes. In C you would compare one character after another. `readLine` uses this one to find a heading:
+
+```js
+const hashes = line.title.match(/^(#{1,6})\s+/);
+```
+
+Read it as "at the start (`^`), one to six `#`, then one or more spaces (`\s+`)". The result is `null` if the text doesn't fit. Otherwise it is an array: `hashes[0]` is everything that fitted, and `hashes[1]` is the part in round brackets, so its length is the level of the heading. PHP's `preg_match` and Python's `re` use nearly the same patterns.
 
 ## How the items are stored
 
@@ -317,6 +378,8 @@ Every change gets the next number, and `recordAndWrite` in `items.go` writes one
 | 42 | `lq3x-8fk2` | 1 | `{"title":"Milk"}` | `{"title":"Oat milk"}` |
 
 It is like `git log`, with one small commit for each change. The page can't show it yet. It is recorded already because changes that weren't written down can't be found later.
+
+Of a changed note, the row has only the lines that changed, and where they start: `{"note":{"at":1,"lines":["gin","lime","ice"]}}`. Otherwise, fixing one word in a long recipe would store the whole recipe twice.
 
 This also means that deleting something on the page doesn't erase its text from the server.
 

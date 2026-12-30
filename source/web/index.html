@@ -22,6 +22,7 @@
       <h2 id="lists-title">Lists</h2>
       <ul id="list-buttons"></ul>
       <button type="button" id="new-list" class="quiet">+ New list</button>
+      <button type="button" id="import-list" class="quiet">Import</button>
       <button type="button" id="find-list" class="quiet">Find a list</button>
       <button type="button" id="arrange-lists" class="quiet">Arrange</button>
     </nav>
@@ -66,6 +67,8 @@
           <label for="item-name">Name</label>
           <input id="item-name" type="text" maxlength="500" autocomplete="off" enterkeyhint="done">
         </div>
+        <label for="item-note">Note</label>
+        <textarea id="item-note" rows="3" maxlength="10000" autocapitalize="sentences"></textarea>
         <label for="place">Inside</label>
         <select id="place"></select>
         <p id="place-note" class="note" role="status"></p>
@@ -91,6 +94,46 @@
           <button type="button" id="delete-item" class="quiet danger">Delete</button>
         </div>
         <p id="delete-note" class="note">To delete this list, stop sharing it first.</p>
+      </form>
+
+      <form id="import-form" hidden>
+        <h2>Import a list</h2>
+        <label for="import-text">Type or paste the list, one item on each line</label>
+        <textarea id="import-text" rows="10" autocapitalize="sentences" required></textarea>
+        <label for="import-file">Or take it from a text file</label>
+        <input id="import-file" type="file" accept=".txt,.md,text/plain,text/markdown">
+        <p id="import-note" class="note" role="status"></p>
+        <details>
+          <summary>How to put items inside others, and more</summary>
+          <pre># Camping trip
+## Food
+Marshmallows
+[x] Coffee
+## Gear
+Tent
+    Poles
+    Pegs</pre>
+          <ul>
+            <li>A first line that starts with # is the name of the list.</li>
+            <li>Spaces or a tab before a line put it inside the line above.</li>
+            <li>## makes a heading with no checkbox. The lines below it go inside, up to the next heading.</li>
+            <li>[x] is already checked off, and [ ] always gets a checkbox.</li>
+            <li>A dash or star before an item is left out.</li>
+            <li>From Microsoft To Do, choose “Email list” in the menu of a list, then copy all the text to here. Steps go inside their task, and notes stay with it.</li>
+          </ul>
+        </details>
+        <label for="import-name">Name</label>
+        <input id="import-name" type="text" maxlength="500" autocomplete="off" required>
+        <label for="import-items">When checked off:</label>
+        <select id="import-items">
+          <option value="done">Keep (packing, recipes, etc.)</option>
+          <option value="delete">Delete (Groceries, To-Do Lists, etc.)</option>
+          <option value="none">No Checkbox (Names, steps, lists, etc.)</option>
+        </select>
+        <div class="buttons">
+          <button type="submit" class="primary">Create list</button>
+          <button type="button" id="cancel-import" class="quiet">Cancel</button>
+        </div>
       </form>
 
       <form id="share-form" hidden>
@@ -126,7 +169,13 @@
       </form>
 
       <div id="app" hidden>
-        <form id="add-form">
+        <div id="note-section" hidden>
+          <p id="note-text"></p>
+          <button type="button" id="edit-note" class="quiet">Edit note</button>
+        </div>
+
+        <!-- tabindex="-1" lets the script put the focus here, see readyToAdd. -->
+        <form id="add-form" tabindex="-1" aria-label="Add an item">
           <label class="hidden-label" for="new-item">New to-do</label>
           <input id="new-item" type="text" maxlength="500" placeholder="Add an item" autocomplete="off" enterkeyhint="done">
           <button type="submit" class="primary">Add</button>

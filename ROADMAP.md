@@ -14,7 +14,7 @@ In this order:
 |---|---|---|
 | 1. History screens | Large | See who changed what, bring back deleted items, and undo a single change, including an edited title. The server has recorded every change since version 5. The owner can also delete something for good. |
 | 2. Sharing at any level | Medium | Today only top-level lists can be shared. Share any item with everything inside it, and let each person put it where they like among their own. |
-| 3. Notes, subtitles and due dates | Large | The database already has room for all three. Notes make longer texts possible, such as cooking steps. Subtitles are a smaller second line that can be switched on for a list. Many long notes will need more offline space in the browser than the app uses now. |
+| 3. Subtitles and due dates | Medium | The database already has room for both. Subtitles are a smaller second line that can be switched on for a list. |
 
 ## Soon
 
@@ -35,9 +35,11 @@ In this order:
 | Clip a recipe from a web page | Large | Follows recipes. |
 | Tags, several per item | Medium | Lists inside lists may turn out to be enough. |
 | Colors | Small | Mostly looks, and could mark whole lists. |
-| Bold, headings and other formatting | Medium | Matters once there are long notes. |
+| Bold, headings and other formatting | Medium | Would help with long notes. So would links that you can tap. |
 | Photos on an item | Large | Needs file uploads, storage and offline handling. |
 | Download your own data | Small | The server backup covers this for now. |
+| Choose the list that opens first | Small | Set a home list for when you sign in on a new device. Today the app opens the list at the top. |
+| More offline space | Medium | Browsers give the page about 5 million characters for its copy of your lists. Many long notes could fill that. |
 
 ## Not planned
 

@@ -112,9 +112,10 @@ button { font: inherit; color: inherit; cursor: pointer; }
 input { font: inherit; color: inherit; }
 :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
 
+#add-form:focus { outline: none; } /* only its box shows that it has the focus */
 #add-form { display: flex; gap: 0.5rem; margin-bottom: 1.25rem; }
 #new-item { flex: 1; min-width: 0; }
-#new-item, #item-name, #edit-form select, #share-name, #find-text, #sign-in input {
+#new-item, #item-name, #edit-form select, #import-form select, #import-name, #import-text, #item-note, #share-name, #find-text, #sign-in input {
   min-height: 3rem;
   padding: 0 0.875rem;
   background: var(--card);
@@ -137,11 +138,22 @@ input { font: inherit; color: inherit; }
 #sign-in input { width: 100%; margin-bottom: 0.5rem; }
 #insecure { margin: 0 0 0.5rem; color: var(--alert); }
 
-#edit-form, #edit-form div:not(.buttons), #share-form, #find-form, #share-add { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.5rem; max-width: 26rem; }
-#edit-form label, #share-add label, #find-form label { font-weight: 600; }
+#edit-form, #edit-form div:not(.buttons), #import-form, #share-form, #find-form, #share-add { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.5rem; max-width: 26rem; }
+#edit-form label, #import-form label, #share-add label, #find-form label { font-weight: 600; }
 /* A little smaller than other text, so that the longest choice fits on a phone. */
-#edit-form select { width: 100%; padding: 0 0 0 0.5rem; font: inherit; font-size: 1rem; color: inherit; }
-#place-note:empty { display: none; }
+#edit-form select, #import-form select { width: 100%; padding: 0 0 0 0.5rem; font: inherit; font-size: 1rem; color: inherit; }
+#place-note:empty, #import-note:empty { display: none; }
+#import-text, #item-note { width: 100%; padding: 0.75rem 0.875rem; font: inherit; color: inherit; resize: vertical; tab-size: 4; }
+#item-note { field-sizing: content; max-height: 60vh; } /* grows with the text, in browsers that can */
+
+/* pre-wrap keeps the line breaks and spaces of a note, which HTML would drop. */
+#note-section { margin-bottom: 1.25rem; }
+#note-text { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+#edit-note { padding: 0; }
+#import-file { max-width: 100%; min-height: 2.75rem; }
+#import-form summary { padding: 0.5rem 0; color: var(--accent); font-weight: 600; cursor: pointer; }
+#import-form pre { margin: 0 0 0.5rem; padding: 0.75rem 0.875rem; background: var(--card); border-radius: 0.625rem; overflow-x: auto; }
+#import-form details li { display: list-item; margin-left: 1.25rem; padding: 0.25rem 0; border: 0; list-style: disc; color: var(--muted); }
 #share-code { margin: 0; }
 #share-code strong { font-family: ui-monospace, Consolas, monospace; letter-spacing: 0.05em; user-select: all; }
 .row { display: flex; gap: 0.5rem; }
@@ -193,7 +205,9 @@ h1 .edit, h2 .edit { width: 100%; height: auto; margin: 0; font: inherit; letter
 .icon::before { content: ""; width: 1.125rem; height: 1.125rem; background: currentColor; mask: center / contain no-repeat; }
 .icon.settings::before { mask-image: url("icons/gear.svg"); }
 .icon.open::before { mask-image: url("icons/list.svg"); }
+.icon.open-note::before { mask-image: url("icons/note.svg"); }
 .icon.remove::before { content: "\00d7"; width: auto; height: auto; background: none; mask: none; font-size: 1.375rem; line-height: 1; }
+.icon.nothing-inside { color: var(--edge); }
 .icon:hover { color: var(--accent); }
 .icon.remove:hover { color: var(--alert); }
 
