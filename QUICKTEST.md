@@ -1,4 +1,4 @@
-# Quick start: test a new version, then update
+# Quick test: test a new version, then update
 
 Two jobs for a server that already runs the app, each with a script:
 
