@@ -6,7 +6,7 @@ The number in brackets is the git commit where that version ends. The newest ver
 
 ## Version 7: changes show up at once
 
-30 December 2026 ([PR 7](https://github.com/davidorser/todo-app/pull/7))
+30 December 2026 ([PR 8](https://github.com/davidorser/todo-app/pull/8))
 
 **Changed**
 
