@@ -6,7 +6,7 @@ The number in brackets is the git commit where that version ends. The newest ver
 
 ## Version 5: one structure for everything
 
-29 December 2026 (PR_LINK)
+29 December 2026 ([PR 4](https://github.com/davidorser/todo-app/pull/4))
 
 This version changes how everything is stored, to make room for lists inside lists, notes, subtitles and due dates. The page looks almost the same for now.
 
