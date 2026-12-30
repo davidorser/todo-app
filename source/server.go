@@ -20,10 +20,7 @@ import (
 const (
 	cookieName  = "todo_session"
 	maxBody     = 3_000_000 // bytes in one request, enough for maxChanges full items
-	maxChanges  = 200       // changed items in one request, and the same for lists
-	maxText     = 500       // length of one to-do, see textLength
-	maxListName = 60        // length of a list's name
-	maxExtra    = 10_000    // bytes of extra details on one item
+	maxChanges  = 200       // changed items in one request
 	maxFailures = 10        // wrong passwords allowed per address in failureWindow
 
 	failureWindow = 15 * time.Minute
@@ -34,7 +31,7 @@ const (
 //go:embed web
 var webFiles embed.FS
 
-// What the ids of items and lists look like.
+// What the id of an item looks like.
 var validID = regexp.MustCompile(`^[A-Za-z0-9-]{1,64}$`)
 
 // server holds what the request handlers below need.
@@ -307,22 +304,27 @@ func (s *server) signedIn(w http.ResponseWriter, r *http.Request) (user, bool) {
 	return account, true
 }
 
-// Syncing lists
+// Syncing items
+
+// pageVersion goes up when a page from before can't talk to this server any more.
+// It is also in app.js.
+const pageVersion = 5
 
 type syncRequest struct {
-	User    string `json:"user"`    // who the browser thinks is signed in, if anyone
-	Since   int64  `json:"since"`   // the newest revision the browser has
-	Lists   []list `json:"lists"`   // changed lists
-	Changes []item `json:"changes"` // changed items
+	Page  int    `json:"page"`  // the page's version
+	User  string `json:"user"`  // who the browser thinks is signed in, if anyone
+	Since int64  `json:"since"` // the newest change the browser has
+	// Each one is an item's id with the fields that changed.
+	Changes []json.RawMessage `json:"changes"`
 }
 
 type syncReply struct {
-	User    string   `json:"user"`
-	Rev     int64    `json:"rev"`
-	Lists   []list   `json:"lists"`
-	Items   []item   `json:"items"`
-	Mine    []string `json:"mine"`    // the ids of all this person's lists
-	Waiting int      `json:"waiting"` // shared lists they haven't added yet
+	User    string `json:"user"`
+	Rev     int64  `json:"rev"`
+	Home    string `json:"home"` // the id of this person's top item
+	Full    bool   `json:"full"` // items is everything, and not only what is new
+	Items   []item `json:"items"`
+	Waiting int    `json:"waiting"` // shared lists they haven't added yet
 }
 
 func (s *server) sync(w http.ResponseWriter, r *http.Request) {
@@ -334,16 +336,21 @@ func (s *server) sync(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if request.Page != pageVersion {
+		// The page keeps its changes, and sends them once it has been reloaded.
+		sendError(w, http.StatusConflict, "old_page")
+		return
+	}
 	if request.User != "" && request.User != account.name {
 		sendError(w, http.StatusConflict, "other_user")
 		return
 	}
-	if !listsAreValid(request.Lists) || !itemsAreValid(request.Changes) {
+	if !changesAreValid(request.Changes) {
 		sendError(w, http.StatusBadRequest, "bad_request")
 		return
 	}
 
-	newer, err := s.store.sync(account.id, request.Since, request.Lists, request.Changes)
+	newer, err := s.store.sync(account.id, request.Since, request.Changes)
 	if err != nil {
 		sendServerError(w, err)
 		return
@@ -351,42 +358,24 @@ func (s *server) sync(w http.ResponseWriter, r *http.Request) {
 	sendJSON(w, http.StatusOK, syncReply{
 		User:    account.name,
 		Rev:     newer.rev,
-		Lists:   newer.lists,
+		Home:    newer.home,
+		Full:    newer.full,
 		Items:   newer.items,
-		Mine:    newer.mine,
 		Waiting: newer.waiting,
 	})
 }
 
-func listsAreValid(lists []list) bool {
-	if len(lists) > maxChanges {
+// changesAreValid tries each change on an item that has nothing wrong with it. If
+// the result has, then so does the change.
+func changesAreValid(changes []json.RawMessage) bool {
+	if len(changes) > maxChanges {
 		return false
 	}
-	for _, change := range lists {
-		if !validID.MatchString(change.ID) || textLength(change.Name) > maxListName || change.Created < 0 {
-			return false
-		}
-		if strings.TrimSpace(change.Name) == "" && !change.Deleted {
-			return false
-		}
-	}
-	return true
-}
-
-func itemsAreValid(items []item) bool {
-	if len(items) > maxChanges {
-		return false
-	}
-	for _, change := range items {
-		if !validID.MatchString(change.ID) || textLength(change.Text) > maxText || change.Created < 0 {
-			return false
-		}
-		// An empty list means "wherever it is now", see saveItem.
-		if change.List != "" && !validID.MatchString(change.List) {
-			return false
-		}
-		// It is JSON already, or readJSON would have failed. It must be an object.
-		if len(change.Extra) > maxExtra || (len(change.Extra) > 0 && change.Extra[0] != '{') {
+	for _, change := range changes {
+		good := emptyItem("")
+		good.Parent, good.Title = "x", "x"
+		result, err := withChange(good, change)
+		if err != nil || !result.isValid() {
 			return false
 		}
 	}
@@ -410,7 +399,7 @@ func textLength(text string) int {
 
 // shareRequest is for both share and unshare.
 type shareRequest struct {
-	List string `json:"list"` // the list's id
+	List string `json:"list"` // the id of the list, or of any other item
 	Name string `json:"name"` // the other person
 }
 

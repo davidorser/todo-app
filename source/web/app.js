@@ -1,9 +1,15 @@
 'use strict';
 
-// The server keeps the lists. This browser keeps a copy so the app opens at once
-// and works offline. A changed list or item is "dirty" until the server has it.
+// The server keeps the items. This browser keeps a copy so the app opens at once
+// and works offline. Each item remembers which of its fields the server doesn't
+// have yet, in `unsent`.
+//
+// Everything is an item. A list is an item with other items inside it, and all of
+// a person's lists are inside one item called Home.
 
-const STORAGE_KEY = 'todo.state.v2';
+const PAGE_VERSION = 5; // the server refuses a page that is too old, see server.go
+const STORAGE_KEY = 'todo.state.v3';
+const OLD_STORAGE_KEY = 'todo.state.v2'; // where pages before version 5 kept theirs
 const UNDO_MS = 7000;
 const SYNC_EVERY_MS = 30000;
 const SYNC_DELAY_MS = 300;
@@ -28,15 +34,16 @@ const PROBLEMS = {
 
 // The app's data. `state` is the part that is saved in the browser:
 //   user     the signed-in name, or '' for nobody
-//   rev      the newest server revision this browser has
+//   rev      the number of the newest change this browser has
+//   home     the id of this person's top item, or '' before the first sync
 //   current  the id of the list on the screen, or '' before the first sync
-//   lists    see newList
-//   items    the to-dos of all lists together, see newItem
+//   items    all items, lists too, in no particular order, see newItem
 let state = loadState();
 
 let needsSignIn = false;
 let firstTime = false; // the sign-in form is asking for a new password
 let offline = false;
+let outdated = false; // the server is newer than this page
 let editingId = ''; // the id of the to-do being edited, or ''
 let panel = ''; // the form that covers the to-dos: 'list', 'share', 'find' or ''
 let panelListId = ''; // the id of the list in that form, or '' for a new one
@@ -45,8 +52,7 @@ let foundLists = null; // the lists found by the last search, or null while it r
 let foundText = ''; // what that search was for
 let waiting = 0; // how many lists others have shared with us that we haven't added
 let listToShow = ''; // the id of a list to show as soon as the server has sent it
-let undoItems = []; // copies of items as they were before the last change
-let undoList = null; // a copy of the list that was just deleted, if one was
+let undoSteps = []; // what Undo has to put back, see offerUndo
 let undoTimer = 0;
 let syncTimer = 0;
 let syncing = false; // a request is on its way
@@ -60,47 +66,83 @@ function $(id) {
 // ---- Data ----
 
 function emptyState() {
-  return { user: '', rev: 0, current: '', lists: [], items: [] };
+  return { user: '', rev: 0, home: '', current: '', items: [] };
 }
 
 function loadState() {
-  try {
-    const saved = JSON.parse(localStorage.getItem(STORAGE_KEY));
-    if (saved && Array.isArray(saved.items)) {
-      addMissingParts(saved);
-      return saved;
+  const saved = readStorage(STORAGE_KEY) || emptyState();
+  const old = readStorage(OLD_STORAGE_KEY);
+  if (old) {
+    addOldState(saved, old);
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(saved));
+      localStorage.removeItem(OLD_STORAGE_KEY);
+    } catch {
+      // It stays where it is, and is read again next time.
     }
-  } catch {
-    // Storage is off or unreadable. The server has the list.
   }
-  return emptyState();
+  return saved;
 }
 
-// Data saved by the version with only one list has no lists in it. Until the
-// server has said which lists there are, every item gets list '', which is what
-// the page shows. Revision 0 asks the server for everything.
-//
-// Data from before sharing has no owners, and no `extra` on the items.
-function addMissingParts(saved) {
-  if (!saved.lists) {
-    saved.lists = [];
-    saved.current = '';
-    saved.rev = 0;
-    for (const item of saved.items) {
-      item.list = '';
-    }
+function readStorage(key) {
+  try {
+    const saved = JSON.parse(localStorage.getItem(key));
+    return saved && Array.isArray(saved.items) ? saved : null;
+  } catch {
+    return null; // Storage is off or unreadable. The server has the items.
   }
-  for (const list of saved.lists) {
-    if (!list.people) {
-      list.owner = saved.user;
-      list.code = '';
-      list.people = [];
-    }
+}
+
+// Pages before version 5 kept lists and items apart, and marked a whole item as
+// `dirty`. What they had not sent yet must not get lost. The rest comes from the
+// server again, because this starts from change 0.
+function addOldState(saved, old) {
+  if (saved.user && saved.user !== old.user) {
+    return; // someone else has signed in since
   }
-  for (const item of saved.items) {
-    if (!item.extra) {
-      item.extra = {};
-    }
+  saved.user = old.user;
+  saved.current = saved.current || old.current || '';
+  // They sorted by time: the oldest list first, but the newest to-do.
+  const lists = (old.lists || []).sort((a, b) => a.created - b.created);
+  const items = old.items.sort((a, b) => b.created - a.created);
+  const removing = {}; // for each list's id, whether checking off removes an item
+  for (const list of lists) {
+    removing[list.id] = list.removeDone;
+    addOldItem(saved, list, {
+      parent: '', // Home, but its id isn't known yet, see setHome
+      title: list.name,
+      whenDone: 'none',
+      newItems: list.removeDone ? 'delete' : 'done',
+      created: list.created,
+    });
+  }
+  for (const item of items) {
+    addOldItem(saved, item, {
+      parent: item.list || '',
+      title: item.text,
+      whenDone: removing[item.list] ? 'delete' : 'done',
+      doneAt: item.done ? Date.now() : 0,
+      created: item.created,
+    });
+  }
+}
+
+function addOldItem(saved, old, fields) {
+  let item = saved.items.find((other) => other.id === old.id);
+  if (item && !old.dirty) {
+    return;
+  }
+  if (!item) {
+    item = blankItem(old.id, old.owner || saved.user);
+    item.position = saved.items.length;
+    saved.items.push(item);
+  }
+  if (old.deleted) {
+    fields = { deleted: true };
+  }
+  Object.assign(item, fields);
+  if (old.dirty) {
+    Object.assign(item.unsent, fields);
   }
 }
 
@@ -117,55 +159,81 @@ function newId() {
   return Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10);
 }
 
-function newList(name, removeDone) {
+// An item with nothing in it. The fields are the ones of `item` in items.go, which
+// says what they mean, and `unsent`.
+function blankItem(id, owner) {
   return {
-    id: newId(),
-    name: name,
-    removeDone: removeDone, // checking an item off removes it
+    id: id,
+    parent: '',
+    position: 0,
+    title: '',
+    subtitle: '',
+    note: '',
+    whenDone: 'done',
+    doneAt: 0,
+    due: '',
+    created: 0,
     deleted: false,
+    newItems: 'done',
+    showSubtitles: false,
+    extra: {},
+    owner: owner,
+    code: '', // the server makes one when the item is first shared
+    people: [], // the others it is shared with, as { name, addedBy }
+    unsent: {}, // the fields that the server doesn't have yet
+  };
+}
+
+// Makes an item at the top of another one. For a list, `whenDone` is 'none'.
+function newItem(parent, title, whenDone, newItems) {
+  const item = blankItem(newId(), state.user);
+  const positions = itemsIn(parent).map((other) => other.position);
+  change(item, {
+    parent: parent,
+    position: Math.min(1, ...positions) - 1, // `...` passes each one as an argument
+    title: title,
+    whenDone: whenDone,
+    newItems: newItems,
     created: Date.now(), // milliseconds since 1970
-    owner: state.user,
-    code: '', // the server makes one when the list is first shared
-    people: [], // the names of the others it is shared with
-    dirty: newId(), // '' once the server has this version
-  };
+  });
+  return item;
 }
 
-function newItem(text) {
-  return {
-    id: newId(),
-    list: state.current,
-    text: text,
-    done: false,
-    deleted: false,
-    created: Date.now(),
-    extra: {}, // room for later, such as a longer note
-    dirty: newId(),
-  };
+// Every change to an item goes through here, so that the server hears about it.
+// Object.assign copies the fields of the second object into the first.
+function change(item, fields) {
+  Object.assign(item, fields);
+  Object.assign(item.unsent, fields);
 }
 
-// Makes a second object with the same fields. `...` means "all fields of".
-function copyOf(thing) {
-  return { ...thing };
+function isUnsent(item) {
+  return Object.keys(item.unsent).length > 0;
 }
 
-// Call this after changing a list or an item. The new mark differs from the last
-// one, so that sync can tell if it changed again while a request was on its way.
-function markDirty(thing) {
-  thing.dirty = newId();
+function hasUnsent() {
+  return state.items.some(isUnsent);
 }
 
-function hasDirty() {
-  return state.lists.some((list) => list.dirty) || state.items.some((item) => item.dirty);
+// Makes a second object with the same fields. `...` means "all fields of". The bag
+// of unsent fields is an object of its own, so it needs a copy too.
+function copyOf(item) {
+  return { ...item, unsent: { ...item.unsent } };
 }
 
 function findItem(id) {
   return state.items.find((item) => item.id === id);
 }
 
+// The items inside another one, in their order.
+function itemsIn(parent) {
+  const inside = state.items.filter((item) => item.parent === parent && !item.deleted);
+  inside.sort((a, b) => a.position - b.position || (a.id < b.id ? -1 : 1));
+  return inside;
+}
+
 // Finds a list that isn't deleted, or gives undefined.
 function findList(id) {
-  return state.lists.find((list) => list.id === id && !list.deleted);
+  return shownLists().find((list) => list.id === id);
 }
 
 function isMine(list) {
@@ -177,11 +245,8 @@ function isLastOwnList(list) {
   return isMine(list) && shownLists().filter(isMine).length === 1;
 }
 
-// The lists to show, oldest first.
 function shownLists() {
-  const shown = state.lists.filter((list) => !list.deleted);
-  shown.sort((a, b) => a.created - b.created || (a.id < b.id ? -1 : 1));
-  return shown;
+  return itemsIn(state.home).filter((item) => item.id !== state.home);
 }
 
 // If the list on the screen is gone, shows the first one.
@@ -192,7 +257,7 @@ function checkCurrent() {
   }
 }
 
-// Call this after changing a list or its items.
+// Call this after changing items.
 function dataChanged() {
   saveState();
   render();
@@ -239,14 +304,12 @@ async function sync() {
   syncAgain = false;
 
   const user = state.user;
-  const sentLists = user ? copyDirty(state.lists) : [];
-  // An item can't arrive before its list, so a full load of lists goes alone.
-  const sentItems = user && sentLists.length < MAX_CHANGES ? copyDirty(state.items) : [];
+  const sent = state.home ? unsentChanges() : [];
   const reply = await ask('sync', {
+    page: PAGE_VERSION,
     user: user,
     since: state.rev,
-    lists: sentLists,
-    changes: sentItems,
+    changes: sent,
   });
 
   // The app kept running during that await, so things may have changed.
@@ -256,10 +319,11 @@ async function sync() {
   }
 
   offline = false;
+  outdated = reply.error === 'old_page';
   if (!reply.error) {
     state.user = reply.user;
     waiting = reply.waiting;
-    mergeReply(reply, sentLists, sentItems);
+    mergeReply(reply, sent);
     saveState();
   } else if (reply.error === 'signed_out') {
     needsSignIn = true;
@@ -280,40 +344,77 @@ async function sync() {
   if (!editingId || needsSignIn) {
     render();
   }
-  if (syncAgain || (!reply.error && hasDirty())) {
+  if (syncAgain || (!reply.error && hasUnsent())) {
     syncSoon();
   }
 }
 
-// Copies what has to be sent, but no more than fits in one request.
-function copyDirty(things) {
-  return things.filter((thing) => thing.dirty).slice(0, MAX_CHANGES).map(copyOf);
+// Each change is an item's id and its unsent fields, but no more than fit in one
+// request. An item can't arrive before the one it is inside, so outer ones go first.
+function unsentChanges() {
+  const byId = itemsById();
+  return state.items
+    .filter(isUnsent)
+    .sort((a, b) => depthOf(a, byId) - depthOf(b, byId))
+    .slice(0, MAX_CHANGES)
+    .map((item) => ({ id: item.id, ...item.unsent }));
 }
 
-function mergeReply(reply, sentLists, sentItems) {
-  if (reply.rev < state.rev) {
-    // The server's database was replaced by an older copy. Send it everything,
-    // but leave other people's lists to their owners.
-    state.lists.filter(isMine).forEach(markDirty);
-    state.items.forEach(markDirty);
+// A Map finds an item by its id at once, where findItem has to search them all.
+function itemsById() {
+  return new Map(state.items.map((item) => [item.id, item]));
+}
+
+// How many items this one is inside, or -1 if the way up doesn't end at Home.
+function depthOf(item, byId) {
+  let depth = 0;
+  while (item && !item.deleted && depth < 100) {
+    if (item.id === state.home) {
+      return depth;
+    }
+    item = byId.get(item.parent);
+    depth++;
   }
-  // Deleting a list is final, even if we changed it at the same time.
-  for (const incoming of reply.lists) {
-    const list = findList(incoming.id);
-    if (list && incoming.deleted) {
-      list.dirty = '';
+  return -1;
+}
+
+function mergeReply(reply, sent) {
+  if (reply.rev < state.rev) {
+    sendAllAgain();
+  }
+  setHome(reply.home);
+  const byId = itemsById();
+  // The server has what we sent, unless we changed it again since.
+  for (const fields of sent) {
+    const item = byId.get(fields.id);
+    for (const name in fields) { // visits the names of the fields
+      if (item && item.unsent[name] === fields[name]) {
+        delete item.unsent[name];
+      }
     }
   }
-  mergeInto(state.lists, sentLists, reply.lists);
-  mergeInto(state.items, sentItems, reply.items);
-
-  // Forget what is deleted once the server knows about it, and items whose list
-  // is gone.
-  state.lists = state.lists.filter((list) => list.dirty || !list.deleted);
-  // `mine` names all our lists. Any other list isn't shared with us any more.
-  state.lists = state.lists.filter((list) => list.dirty || reply.mine.includes(list.id));
-  state.items = state.items.filter((item) => item.dirty || !item.deleted);
-  state.items = state.items.filter((item) => item.list === '' || findList(item.list));
+  // Take the server's version of every field we haven't changed ourselves.
+  for (const incoming of reply.items) {
+    const item = byId.get(incoming.id);
+    if (!item) {
+      incoming.unsent = {};
+      state.items.push(incoming);
+      continue;
+    }
+    for (const name in incoming) {
+      if (!(name in item.unsent)) {
+        item[name] = incoming[name];
+      }
+    }
+  }
+  if (reply.full) {
+    // This was everything we have, so anything else isn't ours any more.
+    const had = new Set(reply.items.map((item) => item.id));
+    state.items = state.items.filter((item) => isUnsent(item) || had.has(item.id));
+  }
+  // Forget what is deleted, and what was inside it, once the server knows.
+  const kept = itemsById();
+  state.items = state.items.filter((item) => isUnsent(item) || depthOf(item, kept) !== -1);
   state.rev = reply.rev;
   if (findList(listToShow)) {
     state.current = listToShow;
@@ -322,25 +423,32 @@ function mergeReply(reply, sentLists, sentItems) {
   checkCurrent();
 }
 
-// Works on lists and on items, because both have `id` and `dirty`.
-function mergeInto(ours, sent, newer) {
-  // The server has what we sent, unless it changed again since.
-  for (const copy of sent) {
-    const thing = ours.find((other) => other.id === copy.id);
-    if (thing && thing.dirty === copy.dirty) {
-      thing.dirty = '';
+// The server's database was replaced by an older copy. Give it back everything it
+// may have lost, but leave other people's lists to their owners.
+function sendAllAgain() {
+  for (const item of state.items) {
+    const othersList = item.parent === state.home && !isMine(item);
+    if (item.id === state.home || othersList || item.deleted) {
+      continue;
+    }
+    // This takes the fields named on the left out of a copy, and leaves the rest.
+    const { id, owner, code, people, unsent, deleted, ...fields } = item;
+    item.unsent = { ...fields, ...unsent };
+  }
+}
+
+// The first sync tells us the id of our Home. Until then it is '', which is what
+// the lists from an older page have as their parent.
+function setHome(id) {
+  for (const item of state.items) {
+    if (item.parent === state.home && item.id !== id) {
+      item.parent = id;
+      if ('parent' in item.unsent) {
+        item.unsent.parent = id;
+      }
     }
   }
-  // Take the server's version of everything we haven't changed ourselves.
-  for (const incoming of newer) {
-    incoming.dirty = '';
-    const index = ours.findIndex((thing) => thing.id === incoming.id);
-    if (index === -1) {
-      ours.push(incoming);
-    } else if (!ours[index].dirty) {
-      ours[index] = incoming;
-    }
-  }
+  state.home = id;
 }
 
 // ---- Drawing the page ----
@@ -367,7 +475,7 @@ function render() {
   $('edit-list').hidden = !signedIn || !list || !isMine(list); // only the owner may
   $('share-list').hidden = !signedIn || !list;
   $('shared-note').hidden = !signedIn || !list || (isMine(list) && list.people.length === 0);
-  $('title').textContent = signedIn && list ? list.name : 'To-Do';
+  $('title').textContent = signedIn && list ? list.title : 'To-Do';
   if (!signedIn) {
     $('count').textContent = '';
     return;
@@ -378,9 +486,8 @@ function render() {
     ? 'A list has been shared with you. Find it'
     : waiting + ' lists have been shared with you. Find them';
   if (list) {
-    $('share-list').textContent = isMine(list) ? 'Share' : 'Sharing';
     $('shared-note').textContent = isMine(list)
-      ? 'Shared with ' + list.people.join(', ')
+      ? 'Shared with ' + list.people.map((person) => person.name).join(', ')
       : 'Shared by ' + list.owner;
   }
   if (panel === 'share') {
@@ -390,14 +497,13 @@ function render() {
     renderFoundLists();
   }
 
-  const shown = state.items.filter((item) => item.list === state.current && !item.deleted);
-  shown.sort((a, b) => b.created - a.created); // newest first
+  const shown = list ? itemsIn(list.id) : [];
   $('open-list').replaceChildren();
   $('done-list').replaceChildren();
   let openCount = 0;
   let doneCount = 0;
   for (const item of shown) {
-    if (item.done) {
+    if (item.doneAt) {
       $('done-list').append(makeRow(item));
       doneCount++;
     } else {
@@ -421,7 +527,7 @@ function renderListButtons() {
   const focusedId = document.activeElement ? document.activeElement.dataset.list : '';
   $('list-buttons').replaceChildren();
   for (const list of shownLists()) {
-    const button = makeButton(list.name, () => showList(list.id));
+    const button = makeButton(list.title, () => showList(list.id));
     button.dataset.list = list.id;
     if (list.id === state.current) {
       button.setAttribute('aria-current', 'true');
@@ -440,7 +546,7 @@ function renderListButtons() {
 }
 
 function listDetails(list) {
-  const openItems = state.items.filter((item) => item.list === list.id && !item.done && !item.deleted);
+  const openItems = itemsIn(list.id).filter((item) => !item.doneAt);
   const count = openItems.length > 0 ? openItems.length + ' to do' : 'Nothing to do';
   if (!isMine(list)) {
     return count + ', from ' + list.owner;
@@ -474,25 +580,26 @@ function makeNameRow(name, details, button) {
 
 function renderShareForm(list) {
   const mine = isMine(list);
-  $('share-title').textContent = (mine ? 'Share ' : 'Sharing of ') + list.name;
+  $('share-title').textContent = 'Share ' + list.title;
   $('share-code').hidden = list.people.length === 0;
   const code = document.createElement('strong');
   code.textContent = list.code;
   $('share-code').replaceChildren('Code: ', code);
-  $('share-add').hidden = !mine;
   $('leave-list').hidden = mine;
 
   $('share-people').replaceChildren();
   if (!mine) {
     $('share-people').append(makeNameRow(list.owner, 'Owner', null));
   }
-  for (const name of list.people) {
+  for (const person of list.people) {
+    const addedByMe = person.addedBy === state.user && person.name !== state.user;
     let button = null;
-    if (mine) {
-      button = makeButton('Remove', () => removePerson(list.id, name));
-      button.setAttribute('aria-label', 'Remove ' + name);
+    if (mine || addedByMe) {
+      button = makeButton('Remove', () => removePerson(list.id, person.name));
+      button.setAttribute('aria-label', 'Remove ' + person.name);
     }
-    $('share-people').append(makeNameRow(name, '', button));
+    const details = person.addedBy === list.owner ? '' : 'Added by ' + person.addedBy;
+    $('share-people').append(makeNameRow(person.name, details, button));
   }
 }
 
@@ -516,24 +623,27 @@ function renderFoundLists() {
 }
 
 function savedText() {
-  if (offline) {
-    return hasDirty() ? 'Offline. Your changes will be sent later.' : 'Offline.';
+  if (outdated) {
+    return 'There is a new version of this app. Reload the page to use it.';
   }
-  return hasDirty() ? 'Saving\u2026' : 'Saved. Signed in as ' + state.user;
+  if (offline) {
+    return hasUnsent() ? 'Offline. Your changes will be sent later.' : 'Offline.';
+  }
+  return hasUnsent() ? 'Saving\u2026' : 'Saved. Signed in as ' + state.user;
 }
 
 // Makes the page elements for one to-do: checkbox, text and delete button.
 function makeRow(item) {
   const row = document.createElement('li');
   row.dataset.id = item.id;
-  row.className = item.done ? 'done' : '';
+  row.className = item.doneAt ? 'done' : '';
 
   const checkArea = document.createElement('label');
   checkArea.className = 'check';
   const box = document.createElement('input');
   box.type = 'checkbox';
-  box.checked = item.done;
-  box.setAttribute('aria-label', item.text);
+  box.checked = item.doneAt > 0;
+  box.setAttribute('aria-label', item.title);
   box.addEventListener('change', () => toggleItem(item.id));
   checkArea.append(box);
 
@@ -542,8 +652,8 @@ function makeRow(item) {
   remove.className = 'remove';
   remove.textContent = '\u00d7';
   remove.title = 'Delete';
-  remove.setAttribute('aria-label', 'Delete: ' + item.text);
-  remove.addEventListener('click', () => deleteItems([item.id], 'Deleted'));
+  remove.setAttribute('aria-label', 'Delete: ' + item.title);
+  remove.addEventListener('click', () => deleteItem(item.id));
 
   const text = item.id === editingId ? makeEditBox(item) : makeTextButton(item);
   row.append(checkArea, text, remove);
@@ -554,9 +664,9 @@ function makeTextButton(item) {
   const button = document.createElement('button');
   button.type = 'button';
   button.className = 'text';
-  button.textContent = item.text;
+  button.textContent = item.title;
   button.title = 'Edit';
-  button.setAttribute('aria-label', 'Edit: ' + item.text);
+  button.setAttribute('aria-label', 'Edit: ' + item.title);
   button.addEventListener('click', () => startEdit(item.id));
   return button;
 }
@@ -565,7 +675,7 @@ function makeEditBox(item) {
   const box = document.createElement('input');
   box.type = 'text';
   box.className = 'edit';
-  box.value = item.text;
+  box.value = item.title;
   box.maxLength = 500;
   box.enterKeyHint = 'done';
   box.setAttribute('aria-label', 'Edit to-do');
@@ -574,6 +684,9 @@ function makeEditBox(item) {
       return; // Enter is choosing a character, as in Japanese typing
     }
     if (event.key === 'Enter') {
+      // Without this, the same key press also lands on the text button, which gets
+      // the focus next, and that opens the edit box again.
+      event.preventDefault();
       finishEdit(box.value, true);
     } else if (event.key === 'Escape') {
       finishEdit('', true);
@@ -642,8 +755,8 @@ function openListForm(id) {
   const list = findList(id);
   openPanel('list', id);
   $('list-form-title').textContent = list ? 'Edit list' : 'New list';
-  $('list-name').value = list ? list.name : '';
-  $('rule-remove').checked = Boolean(list && list.removeDone);
+  $('list-name').value = list ? list.title : '';
+  $('rule-remove').checked = Boolean(list && list.newItems === 'delete');
   $('rule-keep').checked = !$('rule-remove').checked;
   $('save-list').textContent = list ? 'Save' : 'Create list';
   const shared = Boolean(list && list.people.length > 0);
@@ -674,15 +787,18 @@ function saveListForm() {
     $('list-name').focus();
     return;
   }
-  const removeDone = $('rule-remove').checked;
+  const rule = $('rule-remove').checked ? 'delete' : 'done';
   const list = findList(panelListId);
   if (list) {
-    list.name = name;
-    list.removeDone = removeDone;
-    markDirty(list);
+    if (list.title !== name) {
+      change(list, { title: name });
+    }
+    if (list.newItems !== rule) {
+      setRule(list, rule);
+    }
   } else if (!panelListId) {
-    const added = newList(name, removeDone);
-    state.lists.push(added);
+    const added = newItem(state.home, name, 'none', rule);
+    state.items.push(added);
     state.current = added.id;
   }
   // Otherwise another device deleted the list while the form was open.
@@ -692,21 +808,35 @@ function saveListForm() {
   $('new-item').focus();
 }
 
+// The rule for new items is the list's. The items it already has each have their
+// own, and follow along.
+function setRule(list, rule) {
+  change(list, { newItems: rule });
+  for (const item of itemsIn(list.id)) {
+    if (item.whenDone !== 'none') {
+      change(item, { whenDone: rule });
+    }
+  }
+}
+
 function deleteList(id) {
   const list = findList(id);
   if (!list || list.people.length > 0 || isLastOwnList(list)) {
     closePanel(); // it changed on another device while the form was open
     return;
   }
-  const listCopy = copyOf(list);
-  const itemCopies = state.items.filter((item) => item.list === id && !item.deleted).map(copyOf);
-  list.deleted = true;
-  markDirty(list);
-  state.items = state.items.filter((item) => item.list !== id); // the server does the same
+  // Only the list is marked as deleted. What is inside it goes along, and comes
+  // back with it.
+  const gone = { deleted: true };
+  const steps = [undoStep(list, gone)];
+  for (const item of itemsIn(id)) {
+    steps.push(undoStep(item, {}));
+  }
+  change(list, gone);
   checkCurrent();
   panel = '';
   dataChanged();
-  offerUndo('Deleted ' + list.name, itemCopies, listCopy);
+  offerUndo('Deleted ' + list.title, steps);
 }
 
 // ---- Sharing lists ----
@@ -733,11 +863,11 @@ async function sharePerson() {
     $('share-name').focus();
     return;
   }
-  if (findList(id).dirty) {
+  if (isUnsent(findList(id))) {
     await sync(); // a new list has to reach the server first
   }
   const list = findList(id);
-  if (!list || list.dirty) {
+  if (!list || isUnsent(list)) {
     showProblem('not_saved');
     return;
   }
@@ -793,13 +923,11 @@ function toggleItem(id) {
   if (!item) {
     return;
   }
-  const list = findList(item.list);
-  if (list && list.removeDone && !item.done) {
-    deleteItems([id], 'Checked off');
+  if (item.whenDone === 'delete' && !item.doneAt) {
+    changeAll('Checked off', [item], { doneAt: Date.now(), deleted: true });
     return;
   }
-  item.done = !item.done;
-  markDirty(item);
+  change(item, { doneAt: item.doneAt ? 0 : Date.now() });
   dataChanged();
   focusRow(id, '.check input');
 }
@@ -819,9 +947,8 @@ function finishEdit(newText, keepFocus) {
   editingId = '';
   const item = findItem(id);
   const trimmed = newText.trim();
-  if (item && trimmed && trimmed !== item.text) {
-    item.text = trimmed;
-    markDirty(item);
+  if (item && trimmed && trimmed !== item.title) {
+    change(item, { title: trimmed });
     saveState();
     syncSoon();
   }
@@ -838,49 +965,44 @@ function finishEdit(newText, keepFocus) {
   }
 }
 
-// `verb` is what the Undo bar says happened, such as 'Deleted'.
-function deleteItems(ids, verb) {
-  const copies = [];
-  for (const id of ids) {
-    const item = findItem(id);
-    if (item && !item.deleted) {
-      copies.push(copyOf(item));
-      item.deleted = true;
-      markDirty(item);
-    }
+function deleteItem(id) {
+  const item = findItem(id);
+  if (item) {
+    changeAll('Deleted', [item], { deleted: true });
   }
-  if (copies.length === 0) {
-    return;
-  }
-  dataChanged();
-  offerUndo(verb + ' ' + (copies.length === 1 ? copies[0].text : copies.length + ' items'), copies, null);
 }
 
-// The ids of the checked items on the list that is showing.
-function doneIds() {
-  return state.items
-    .filter((item) => item.list === state.current && item.done && !item.deleted)
-    .map((item) => item.id);
+// The checked items on the list that is showing.
+function doneItems() {
+  return itemsIn(state.current).filter((item) => item.doneAt);
 }
 
-function uncheckAll() {
-  const copies = [];
-  for (const id of doneIds()) {
-    const item = findItem(id);
-    copies.push(copyOf(item));
-    item.done = false;
-    markDirty(item);
+// Changes some items in the same way, and offers Undo. `verb` is what the Undo bar
+// says happened, such as 'Deleted'.
+function changeAll(verb, items, fields) {
+  const steps = items.map((item) => undoStep(item, fields));
+  for (const item of items) {
+    change(item, fields);
   }
   dataChanged();
-  offerUndo('Unchecked ' + (copies.length === 1 ? copies[0].text : copies.length + ' items'), copies, null);
+  offerUndo(verb + ' ' + (items.length === 1 ? items[0].title : items.length + ' items'), steps);
 }
 
 // ---- Undo ----
 
-// `items` are copies from before the change. `list` is a copy too, or null.
-function offerUndo(text, items, list) {
-  undoItems = items;
-  undoList = list;
+// Call this before a change. It remembers what is in the fields that will change,
+// and keeps a copy of the item for when it has been forgotten by the time of the
+// Undo, because the server knew that it was deleted.
+function undoStep(item, fields) {
+  const back = {};
+  for (const name in fields) {
+    back[name] = item[name];
+  }
+  return { copy: copyOf(item), back: back };
+}
+
+function offerUndo(text, steps) {
+  undoSteps = steps;
   $('undo-text').textContent = text;
   $('undo-bar').hidden = false;
   clearTimeout(undoTimer);
@@ -889,26 +1011,24 @@ function offerUndo(text, items, list) {
 
 function hideUndo() {
   clearTimeout(undoTimer);
-  undoItems = [];
-  undoList = null;
+  undoSteps = [];
   $('undo-bar').hidden = true;
 }
 
+// Undo is one more change, like any other.
 function undo() {
-  if (undoList) {
-    // Deleting a list is final on the server, so it comes back under a new id.
-    undoList.id = newId();
-    markDirty(undoList);
-    state.lists.push(undoList);
-    state.current = undoList.id;
-    for (const item of undoItems) {
-      item.list = undoList.id;
+  for (const step of undoSteps) {
+    let item = findItem(step.copy.id);
+    if (!item) {
+      item = step.copy;
+      item.unsent = {}; // or it wouldn't have been forgotten
+      state.items.push(item);
     }
+    change(item, step.back);
   }
-  for (const item of undoItems) {
-    markDirty(item);
-    state.items = state.items.filter((other) => other.id !== item.id);
-    state.items.push(item);
+  const first = undoSteps[0].copy;
+  if (first.parent === state.home) {
+    state.current = first.id; // it was a list
   }
   hideUndo();
   dataChanged();
@@ -993,11 +1113,11 @@ async function submitSignIn() {
 }
 
 async function signOut() {
-  if (hasDirty()) {
+  if (hasUnsent()) {
     await sync();
   }
   let reply = { error: 'unreachable' };
-  if (!hasDirty()) {
+  if (!hasUnsent()) {
     reply = await ask('sign-out', {});
   }
   if (reply.error) {
@@ -1019,17 +1139,18 @@ async function signOut() {
 
 $('add-form').addEventListener('submit', (event) => {
   event.preventDefault(); // stop the browser from loading a new page
-  const text = $('new-item').value.trim();
-  if (text) {
-    state.items.push(newItem(text));
+  const title = $('new-item').value.trim();
+  const list = findList(state.current);
+  if (title && list) {
+    state.items.push(newItem(list.id, title, list.newItems, 'done'));
     dataChanged();
     $('new-item').value = '';
   }
   $('new-item').focus();
 });
 
-$('clear-done').addEventListener('click', () => deleteItems(doneIds(), 'Deleted'));
-$('uncheck-all').addEventListener('click', uncheckAll);
+$('clear-done').addEventListener('click', () => changeAll('Deleted', doneItems(), { deleted: true }));
+$('uncheck-all').addEventListener('click', () => changeAll('Unchecked', doneItems(), { doneAt: 0 }));
 $('undo').addEventListener('click', undo);
 
 $('all-lists').addEventListener('click', chooseList);
