@@ -14,9 +14,9 @@ In this order. The first two go into the next pull request together:
 |---|---|---|
 | 1. Colors and icons for lists | Medium | Optional. Give a list a color and an icon, so that it is easy to spot among the others. |
 | 2. Confirm before deleting | Small | Ask "are you sure?" before an item is deleted, so a stray tap doesn't remove it. |
-| 3. History screens | Large | See who changed what, bring back deleted items, and undo a single change, including an edited title. The server has recorded every change since version 5. The owner can also delete something for good. |
-| 4. Sharing at any level | Medium | Today only top-level lists can be shared. Share any item with everything inside it, and let each person put it where they like among their own. |
-| 5. Subtitles and due dates | Medium | The database already has room for both. Subtitles are a smaller second line that can be switched on for a list. **Import** could then read due dates too. |
+| 3. Sharing at any level | Medium | Today only top-level lists can be shared. Share any item with everything inside it, and let each person put it where they like among their own. |
+| 4. Subtitles and due dates | Medium | The database already has room for both. Subtitles are a smaller second line that can be switched on for a list. **Import** could then read due dates too. |
+| 5. History screens | Large | See who changed what, bring back deleted items, and undo a single change, including an edited title. The server has recorded every change since version 5. The owner can also delete something for good. |
 
 ## Soon
 
