@@ -3,6 +3,7 @@
 Small to-do list app. Runs on phones and computers. Features so far:
 * Lists can hold other lists and to-dos, as deep as you like.
 * Each list can keep its checked items, as for packing, or remove them, as for groceries.
+* Any item can have a note, for longer text such as cooking steps.
 * Import a list from pasted text or a text file.
 * Lists are sharable between users, and everyone on a list can share it further.
 * Changes show up on everyone's screen in less than a second.
@@ -46,7 +47,7 @@ Tent
 | `[ ] ` | An item with a checkbox, even in a list that you import without checkboxes |
 | `- `, `* `, `+ ` or `• ` before an item | Left out |
 
-**From Microsoft To Do:** choose **Email list** in the "..." menu of a list, copy all the text of the email, and paste it into **Import**. Steps go inside their task. So does each line of a note, without a checkbox. Due dates and the star for important tasks stay in the text. If you choose **No Checkbox**, only the completed tasks have one.
+**From Microsoft To Do:** choose **Email list** in the "..." menu of a list, copy all the text of the email, and paste it into **Import**. Steps go inside their task, and notes stay with it. Due dates and the star for important tasks stay in the text. If you choose **No Checkbox**, only the completed tasks have one.
 
 This is a small part of Markdown, so lists from many other apps work as they are. The list is an ordinary one afterwards, and you can move it into another list in its settings.
 

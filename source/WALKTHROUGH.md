@@ -266,7 +266,9 @@ Items can go inside items inside items, up to 50 deep.
 
 An item also has `newItems`, the `whenDone` that new items inside it start with. `toggleItem` in `app.js` does the rest.
 
-Some fields are there for later and nothing on the page uses them yet: `subtitle`, `showSubtitles`, `note`, `due` and `extra`.
+Some fields are there for later and nothing on the page uses them yet: `subtitle`, `showSubtitles`, `due` and `extra`.
+
+A `note` is one long text, with `\n` for each new line as in C. HTML treats a line break like a space, so `style.css` has `white-space: pre-wrap` for the note, which means "show it as it is typed". The page puts the text there with `textContent`, never as HTML. Otherwise a note with `<script>` in it could run as a program in the browser of everyone on the list.
 
 ## Moving an item
 
@@ -300,7 +302,7 @@ JavaScript has no separate stack type. Any array can do it, with `push` and `pop
 
 Headings use the same code. `##` gets depth 2 and `###` gets 3, while ordinary lines start at 10. So a line is always inside the heading above it, and a new heading ends the one before.
 
-**Lists from Microsoft To Do** look different, so `readList` hands them to `readMicrosoftList`. It needs no stack, because a task has only one level of steps: it remembers the last task, and everything up to the next one goes in there. This is a small state machine. `task` and `inStep` say where in the text it is, and each line can change them.
+**Lists from Microsoft To Do** look different, so `readList` hands them to `readMicrosoftList`. It needs no stack, because a task has only one level of steps: it remembers the last task, and everything up to the next one belongs to it, either as a step or as part of its note. This is a small state machine. `task` and `inStep` say where in the text it is, and each line can change them.
 
 **Regular expressions** are patterns for text, written between slashes. In C you would compare one character after another. `readLine` uses this one to find a heading:
 

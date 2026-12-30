@@ -19,7 +19,7 @@ import (
 
 const (
 	cookieName  = "todo_session"
-	maxBody     = 3_000_000 // bytes in one request, enough for maxChanges full items
+	maxBody     = 3_000_000 // bytes in one request, see MAX_SEND in app.js
 	maxChanges  = 200       // changed items in one request
 	maxFailures = 10        // wrong passwords allowed per address in failureWindow
 
