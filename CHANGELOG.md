@@ -4,13 +4,17 @@ What changed in each version of the to-do app, newest first. Every change to the
 
 The number in brackets is the git commit where that version ends. The newest version has only a link to its pull request, which shows the commit once it is merged. [DOCKER.md](DOCKER.md#update-it) explains how to update, and how to go back to an older version.
 
-## Version 10: clearer choices, and arrows on the left
+## Version 10: clearer choices, arrows on the left, and an Add note button
 
 30 December 2026 ([PR 11](https://github.com/davidorser/todo-app/pull/11))
 
+**Added**
+
+- **Add note**, below the title of any open item that you can change. The box to write in opens right there, with no need for the settings. **Edit note** now works the same way. If you go somewhere else before you press **Save**, the text is saved too.
+
 **Changed**
 
-- The settings now ask what happens "When checked off:", for an item and for the new items inside it. The choices are **Keep (packing, recipes, etc.)**, **Delete (Groceries, To-Do Lists, etc.)** and **No Checkbox (Names, steps, lists, etc.)**. They do the same as before, and what you chose earlier stays.
+- The settings now ask what happens "When this item is checked off:" and "When new items inside this item are checked off:". The choices are to keep it, to delete it, or to have no checkbox at all, each with examples. They do the same as before, and what you chose earlier stays.
 - The arrow that unfolds an item is now at the left end of its row, before the checkbox or dot. An item with no checkbox shows its dot even when it has something inside.
 
 **Before you update**

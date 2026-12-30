@@ -182,8 +182,16 @@ Tent
       <div id="app" hidden>
         <div id="note-section" hidden>
           <p id="note-text"></p>
-          <button type="button" id="edit-note" class="quiet">Edit note</button>
+          <button type="button" id="edit-note" class="quiet"></button>
         </div>
+        <form id="note-form" hidden>
+          <label class="hidden-label" for="note-box">Note</label>
+          <textarea id="note-box" rows="3" maxlength="10000" autocapitalize="sentences"></textarea>
+          <div class="buttons">
+            <button type="submit" class="primary">Save</button>
+            <button type="button" id="cancel-note" class="quiet">Cancel</button>
+          </div>
+        </form>
 
         <!-- tabindex="-1" lets the script put the focus here, see readyToAdd. -->
         <form id="add-form" tabindex="-1" aria-label="Add an item">

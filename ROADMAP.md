@@ -40,6 +40,7 @@ In this order:
 | Download your own data | Small | The server backup covers this for now. |
 | Choose the list that opens first | Small | Set a home list for when you sign in on a new device. Today the app opens the list at the top. |
 | More offline space | Medium | Browsers give the page about 5 million characters for its copy of your lists. Many long notes could fill that. |
+| Confirm before deleting | Small | Ask "are you sure?" before an item is deleted, so a stray tap doesn't remove it. |
 
 ## Not planned
 

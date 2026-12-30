@@ -115,7 +115,7 @@ input { font: inherit; color: inherit; }
 #add-form:focus { outline: none; } /* only its box shows that it has the focus */
 #add-form { display: flex; gap: 0.5rem; margin-bottom: 1.25rem; }
 #new-item { flex: 1; min-width: 0; }
-#new-item, #item-name, #edit-form select, #import-form select, #import-name, #import-text, #item-note, #share-name, #find-text, #sign-in input {
+#new-item, #item-name, #edit-form select, #import-form select, #import-name, #import-text, #item-note, #note-box, #share-name, #find-text, #sign-in input {
   min-height: 3rem;
   padding: 0 0.875rem;
   background: var(--card);
@@ -140,14 +140,15 @@ input { font: inherit; color: inherit; }
 
 #edit-form, #edit-form div:not(.buttons), #import-form, #share-form, #find-form, #share-add { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.5rem; max-width: 26rem; }
 #edit-form label, #import-form label, #share-add label, #find-form label { font-weight: 600; }
-/* A little smaller than other text, so that the longest choice fits on a phone. */
-#edit-form select, #import-form select { width: 100%; padding: 0 0 0 0.5rem; font: inherit; font-size: 1rem; color: inherit; }
+/* A little smaller than other text, because the choices are long for a phone. One that
+   still doesn't fit ends in dots. The open menu shows all of it. */
+#edit-form select, #import-form select { width: 100%; padding: 0 0 0 0.5rem; font: inherit; font-size: 1rem; color: inherit; text-overflow: ellipsis; }
 #place-note:empty, #import-note:empty { display: none; }
-#import-text, #item-note { width: 100%; padding: 0.75rem 0.875rem; font: inherit; color: inherit; resize: vertical; tab-size: 4; }
-#item-note { field-sizing: content; max-height: 60vh; } /* grows with the text, in browsers that can */
+#import-text, #item-note, #note-box { width: 100%; padding: 0.75rem 0.875rem; font: inherit; color: inherit; resize: vertical; tab-size: 4; }
+#item-note, #note-box { field-sizing: content; max-height: 60vh; } /* grows with the text, in browsers that can */
 
 /* pre-wrap keeps the line breaks and spaces of a note, which HTML would drop. */
-#note-section { margin-bottom: 1.25rem; }
+#note-section, #note-form { margin-bottom: 1.25rem; }
 #note-text { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 #edit-note { padding: 0; }
 #import-file { max-width: 100%; min-height: 2.75rem; }

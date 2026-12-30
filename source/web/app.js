@@ -57,6 +57,7 @@ let outdated = false; // the server is newer than this page
 let panel = ''; // the form that covers the to-dos: 'edit', 'import', 'share', 'find' or ''
 let panelItemId = ''; // the id of the item in that form, or '' for a new list
 let editingId = ''; // the id of the item whose title is being edited, or ''
+let noteItemId = ''; // the id of the item whose note is being written below its title, or ''
 let arranging = false; // each row has a handle to move it by
 let drag = null; // the row that is being dragged, see makeDraggable, or null
 let choosingList = false; // a phone is showing all lists instead of one
@@ -731,8 +732,13 @@ function render() {
   $('go-up').textContent = '\u2039 ' + (above ? above.title : 'All lists');
   $('go-up').classList.toggle('to-lists', !above); // see style.css
 
-  $('note-section').hidden = !open || !open.note;
-  $('note-text').textContent = open ? open.note : '';
+  // Below the title is the note with a button, or the box to write it in.
+  const note = open ? open.note : '';
+  const writing = Boolean(open) && open.id === noteItemId;
+  $('note-form').hidden = !writing;
+  $('note-section').hidden = writing;
+  $('note-text').textContent = note;
+  $('edit-note').textContent = note ? 'Edit note' : 'Add note';
   $('edit-note').hidden = !open || !mayEdit(open);
 
   // A form covers the rows, so there is no need to draw them then.
@@ -746,7 +752,7 @@ function render() {
   $('done-section').hidden = doneCount === 0;
   $('count').textContent = inside.length > 0 ? describeInside(open.id, tree) : '';
   // An item with only a note, such as a recipe, isn't empty.
-  $('empty').hidden = inside.length > doneCount || (inside.length === 0 && Boolean(open && open.note));
+  $('empty').hidden = inside.length > doneCount || (inside.length === 0 && note !== '');
   $('empty').textContent = doneCount > 0
     ? 'All done.'
     : 'Nothing here yet. Type something above and press Add.';
@@ -1172,6 +1178,7 @@ function foldOrUnfold(id, list) {
 }
 
 function showItem(id) {
+  finishNote(true);
   state.current = id;
   checkCurrent(); // in case it has gone meanwhile
   panel = '';
@@ -1256,21 +1263,57 @@ function openEditForm(id) {
   }
 }
 
-// Opens the settings with the cursor in the note.
-function editNote() {
-  openEditForm(state.current);
-  const box = $('item-note');
+// Turns the note below the title into a box to write it in.
+function startNote() {
+  const item = findShown(state.current);
+  if (!item) {
+    return;
+  }
+  finishNote(true); // in case another item's note is still being written
+  noteItemId = item.id;
+  const box = $('note-box');
+  box.value = item.note;
+  box.defaultValue = box.value; // see readNote
+  render();
   box.focus();
   box.setSelectionRange(box.value.length, box.value.length); // at the end
 }
 
-// Adds the note in the form to `fields`, if it was changed. defaultValue is what
-// openEditForm put in the box. Someone else may have changed the note since then, and
-// saving only other settings must not put the old one back.
-function readNote(fields) {
-  const box = $('item-note');
+// Closes that box. Going somewhere else also saves, so that a long text isn't lost.
+function finishNote(save) {
+  if (!noteItemId) {
+    return;
+  }
+  const item = findShown(noteItemId);
+  noteItemId = '';
+  const fields = {};
+  if (save && item) {
+    readNote($('note-box'), fields);
+  }
+  if ('note' in fields && fields.note !== item.note) {
+    changeWithNote(item, fields, $('note-box').defaultValue);
+    saveState();
+    syncSoon();
+  }
+  render();
+}
+
+// Adds the note in a box to `fields`, if it was changed. defaultValue is what was in
+// the box at first. Someone else may have changed the note since then, and saving
+// only other settings must not put the old one back.
+function readNote(box, fields) {
   if (box.value !== box.defaultValue) {
     fields.note = box.value.trim();
+  }
+}
+
+// Like `change`, for fields that can have a note. `oldNote` is the note as it was when
+// the writing began.
+function changeWithNote(item, fields, oldNote) {
+  const noteIsNewer = item.note !== oldNote;
+  change(item, fields);
+  if ('note' in fields && noteIsNewer) {
+    item.noteBefore = oldNote; // what we changed is the note from before that
   }
 }
 
@@ -1314,6 +1357,7 @@ function placeChanged() {
 
 // Which form shows is decided in render, from `panel`.
 function openPanel(name, itemId) {
+  finishNote(true);
   panel = name;
   panelItemId = itemId;
   choosingList = false;
@@ -1340,7 +1384,7 @@ function saveEditForm() {
     }
     const added = newItem(place.id, title, 'none', $('new-items').value);
     const fields = {};
-    readNote(fields);
+    readNote($('item-note'), fields);
     change(added, fields);
     state.items.push(added);
     state.current = added.id;
@@ -1354,7 +1398,7 @@ function saveEditForm() {
 
 function saveSettings(item, place) {
   const fields = { whenDone: $('when-done').value };
-  readNote(fields);
+  readNote($('item-note'), fields);
   const moves = place && place.id !== item.parent && mayMove(item, place);
   if (moves) {
     Object.assign(fields, fieldsForMove(item, place.id, topOf(place.id)));
@@ -1369,12 +1413,7 @@ function saveSettings(item, place) {
   }
   const viewers = moves ? newViewers(item, place) : [];
   const step = undoStep(item, fields);
-  const oldNote = $('item-note').defaultValue;
-  const noteIsNewer = item.note !== oldNote;
-  change(item, fields);
-  if ('note' in fields && noteIsNewer) {
-    item.noteBefore = oldNote; // what we changed is the note from before that
-  }
+  changeWithNote(item, fields, $('item-note').defaultValue);
   if (moves) {
     offerMoveUndo(item, step, viewers);
   }
@@ -2124,6 +2163,7 @@ async function submitSignIn() {
 }
 
 async function signOut() {
+  finishNote(true);
   if (hasUnsent()) {
     await sync();
   }
@@ -2185,7 +2225,16 @@ $('arrange-lists').addEventListener('click', toggleArranging);
 $('edit-item').addEventListener('click', () => openEditForm(state.current));
 $('cancel-edit').addEventListener('click', closePanel);
 $('delete-item').addEventListener('click', () => deleteItem(panelItemId));
-$('edit-note').addEventListener('click', editNote);
+$('edit-note').addEventListener('click', startNote);
+$('note-form').addEventListener('submit', (event) => {
+  event.preventDefault();
+  finishNote(true);
+  $('edit-note').focus();
+});
+$('cancel-note').addEventListener('click', () => {
+  finishNote(false);
+  $('edit-note').focus();
+});
 $('place').addEventListener('change', placeChanged);
 $('edit-form').addEventListener('submit', (event) => {
   event.preventDefault();
@@ -2243,6 +2292,7 @@ window.addEventListener('storage', (event) => {
     needsSignIn = !state.user;
     arranging = false;
     editingId = '';
+    noteItemId = '';
     drag = null;
     panel = '';
     choosingList = false;
