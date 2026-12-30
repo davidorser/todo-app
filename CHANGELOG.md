@@ -14,7 +14,7 @@ The number in brackets is the git commit where that version ends. The newest ver
 
 **Changed**
 
-- The settings now ask what happens "When this item is checked off:" and "When new items inside this item are checked off:". The choices are to keep it, to delete it, or to have no checkbox at all, each with examples. They do the same as before, and what you chose earlier stays.
+- The settings now ask what happens "When this item is checked off:" and "When new items inside this item are checked off:". The choices are to keep it, to delete it, or to have no checkbox at all, each with examples. **Import** has the same choices. They do the same as before, and what you chose earlier stays.
 - The arrow that unfolds an item is now at the left end of its row, before the checkbox or dot. An item with no checkbox shows its dot even when it has something inside.
 
 **Before you update**
