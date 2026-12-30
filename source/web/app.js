@@ -48,8 +48,9 @@ let offline = false;
 let outdated = false; // the server is newer than this page
 let panel = ''; // the form that covers the to-dos: 'edit', 'share', 'find' or ''
 let panelItemId = ''; // the id of the item in that form, or '' for a new list
+let editingId = ''; // the id of the item whose title is being edited, or ''
 let arranging = false; // each row has a handle to move it by
-let drag = null; // the row that is being moved, see startDrag, or null
+let drag = null; // the row that is being dragged, see makeDraggable, or null
 let choosingList = false; // a phone is showing all lists instead of one
 let foundLists = null; // the lists found by the last search, or null while it runs
 let foundText = ''; // what that search was for
@@ -360,6 +361,13 @@ function othersOn(item) {
   return [...names];
 }
 
+// The people who don't see an item now, but would if it were in that place. For a
+// new list there is no item yet.
+function newViewers(item, place) {
+  const now = item ? othersOn(item) : [];
+  return othersOn(place).filter((name) => !now.includes(name));
+}
+
 // ---- Saving ----
 
 // Call this after changing items.
@@ -445,8 +453,8 @@ async function sync() {
     showProblem(reply.error);
   }
 
-  // Don't redraw under a finger that is moving a row. That redraws when it ends.
-  if (!drag || needsSignIn) {
+  // Don't redraw while someone edits a title or drags a row. Both redraw at the end.
+  if (!isBusy() || needsSignIn) {
     render();
   }
   if (syncAgain || (!reply.error && hasUnsent())) {
@@ -580,7 +588,7 @@ function render() {
   $('edit-item').hidden = !signedIn || !open || !mayEdit(open);
   $('share-list').hidden = !signedIn || !open || (open.parent !== state.home && open.people.length === 0);
   $('arrange').hidden = !signedIn || !open || itemsIn(open.id).length === 0;
-  $('title').textContent = signedIn && open ? open.title : 'To-Do';
+  $('title').replaceChildren(signedIn && open ? makeTitle(open) : 'To-Do');
   $('shared-note').textContent = signedIn && open ? sharedNote(open) : '';
   if (!signedIn) {
     $('count').textContent = '';
@@ -598,6 +606,10 @@ function render() {
   if (panel === 'find') {
     renderFoundLists();
   }
+  if (panel === 'edit') {
+    const item = findShown(panelItemId);
+    $('edit-title').replaceChildren(item ? makeTitle(item) : 'New list');
+  }
   $('arrange').textContent = arranging ? 'Stop arranging' : 'Arrange';
   $('arrange-lists').textContent = $('arrange').textContent;
 
@@ -606,7 +618,8 @@ function render() {
   $('go-up').textContent = '\u2039 ' + (above ? above.title : 'All lists');
   $('go-up').classList.toggle('to-lists', !above); // see style.css
 
-  const inside = (open && tree.get(open.id)) || [];
+  // A form covers the rows, so there is no need to draw them then.
+  const inside = (panel === '' && open && tree.get(open.id)) || [];
   const doneCount = inside.filter(isDone).length;
   $('open-list').replaceChildren();
   $('done-list').replaceChildren();
@@ -620,6 +633,11 @@ function render() {
     ? 'All done.'
     : 'Nothing here yet. Type something above and press Add.';
   $('saved').textContent = savedText();
+}
+
+// Whether redrawing the page now would interrupt someone.
+function isBusy() {
+  return editingId !== '' || (drag !== null && drag.moved);
 }
 
 function isDone(item) {
@@ -679,6 +697,7 @@ function addListRow(list, depth, tree) {
   if (arranging) {
     row.append(makeHandle(list));
   }
+  makeDraggable(row, list.id);
   $('list-buttons').append(row);
   if (state.unfolded[list.id]) {
     for (const inner of lists) {
@@ -817,7 +836,7 @@ function addRows(list, items, depth, tree) {
 }
 
 // Makes the page elements for one item: a checkbox, dot or arrow, the text, and
-// then a button to delete it, or a handle to move it.
+// then the buttons, or a handle to move it.
 function makeRow(item, depth, tree) {
   const row = document.createElement('li');
   row.dataset.id = item.id;
@@ -835,9 +854,7 @@ function makeRow(item, depth, tree) {
     row.append(dot);
   }
 
-  const text = makeButton(item.title, () => showItem(item.id));
-  text.className = 'text';
-  row.append(text);
+  row.append(makeTitle(item));
 
   if (hasInside) {
     const count = document.createElement('span');
@@ -851,14 +868,77 @@ function makeRow(item, depth, tree) {
   }
   if (arranging) {
     row.append(makeHandle(item));
-  } else if (mayDelete(item)) {
-    const remove = makeButton('\u00d7', () => deleteItem(item.id));
-    remove.className = 'remove';
-    remove.title = 'Delete';
-    remove.setAttribute('aria-label', 'Delete: ' + item.title);
-    row.append(remove);
+  } else {
+    if (mayEdit(item)) {
+      row.append(makeIcon('settings', 'Settings', item, () => openEditForm(item.id)));
+    }
+    row.append(makeIcon('open', 'Open', item, () => showItem(item.id)));
+    if (mayDelete(item)) {
+      row.append(makeIcon('remove', 'Delete', item, () => deleteItem(item.id)));
+    }
   }
+  makeDraggable(row, item.id);
   return row;
+}
+
+// style.css has the picture for each of these classes.
+function makeIcon(className, name, item, whenClicked) {
+  const button = makeButton('', whenClicked);
+  button.className = 'icon ' + className;
+  button.title = name;
+  button.setAttribute('aria-label', name + ': ' + item.title);
+  return button;
+}
+
+// Makes an item's title. A click turns it into a box to edit it, here and
+// everywhere else that this is used.
+function makeTitle(item) {
+  if (!mayEdit(item)) {
+    const text = document.createElement('span');
+    text.className = 'text';
+    text.textContent = item.title;
+    return text;
+  }
+  if (item.id === editingId) {
+    return makeEditBox(item);
+  }
+  const button = makeButton(item.title, () => startEdit(item.id));
+  button.className = 'text';
+  button.title = 'Edit';
+  button.dataset.titleOf = item.id; // see focusTitle
+  return button;
+}
+
+function makeEditBox(item) {
+  const box = document.createElement('input');
+  box.type = 'text';
+  box.className = 'edit';
+  box.dataset.titleOf = item.id;
+  box.value = item.title;
+  box.maxLength = 500;
+  box.enterKeyHint = 'done';
+  box.setAttribute('aria-label', 'Title');
+  box.addEventListener('keydown', (event) => {
+    if (event.isComposing) {
+      return; // Enter is choosing a character, as in Japanese typing
+    }
+    if (event.key === 'Enter' || event.key === 'Escape') {
+      // Without this, the same key press also lands on the title button, which gets
+      // the focus next, and that opens the box again.
+      event.preventDefault();
+      finishEdit(event.key === 'Enter' ? box.value : '', true);
+    }
+  });
+  box.addEventListener('blur', () => finishEdit(box.value, false));
+  return box;
+}
+
+// Puts the keyboard focus on a title, or on the box to edit it.
+function focusTitle(id) {
+  const element = document.querySelector('[data-title-of="' + id + '"]');
+  if (element) {
+    element.focus();
+  }
 }
 
 function makeCheckbox(item) {
@@ -892,7 +972,42 @@ function focusRow(area, id, part) {
   }
 }
 
-// ---- Opening and editing an item ----
+// ---- Editing a title ----
+
+function startEdit(id) {
+  editingId = id;
+  render();
+  focusTitle(id);
+}
+
+// An empty text keeps the old one.
+function finishEdit(newText, keepFocus) {
+  if (!editingId) {
+    return; // redrawing the page also causes a blur event
+  }
+  const id = editingId;
+  editingId = '';
+  const item = findItem(id);
+  const title = newText.trim();
+  if (item && title && title !== item.title) {
+    change(item, { title: title });
+    saveState();
+    syncSoon();
+  }
+  if (keepFocus) {
+    render();
+    focusTitle(id);
+  } else {
+    // Wait a moment, so that a tap on another button still lands on that button.
+    setTimeout(() => {
+      if (!isBusy()) {
+        render();
+      }
+    }, 200);
+  }
+}
+
+// ---- Opening an item, and its settings ----
 
 function foldOrUnfold(id, list) {
   if (state.unfolded[id]) {
@@ -962,8 +1077,9 @@ function scrollToCurrentList() {
 function openEditForm(id) {
   const item = findShown(id);
   openPanel('edit', id);
-  $('edit-title').textContent = item ? 'Edit' : 'New list';
-  $('item-name').value = item ? item.title : '';
+  $('name-field').hidden = Boolean(item); // an item's title is edited at the top
+  $('item-name').required = !item;
+  $('item-name').value = '';
   $('when-done').value = item ? item.whenDone : 'none';
   $('new-items').value = item ? item.newItems : 'done';
   // To-dos with nothing inside have no use for the rule for new items.
@@ -974,7 +1090,11 @@ function openEditForm(id) {
   fillPlaces(item);
   placeChanged();
   render();
-  $('item-name').focus();
+  if (item) {
+    focusTitle(id);
+  } else {
+    $('item-name').focus();
+  }
 }
 
 // Fills the menu with everything this item may go inside.
@@ -1009,10 +1129,9 @@ function placeChanged() {
   const item = findShown(panelItemId);
   const place = findItem($('place').value);
   $('when-done-field').hidden = !item || !place || place.id === state.home;
-  const others = place ? othersOn(place) : [];
-  const moves = !item || item.parent !== $('place').value;
-  $('place-note').textContent = moves && others.length > 0
-    ? 'This place is shared, so these people will see it: ' + others.join(', ')
+  const viewers = place ? newViewers(item, place) : [];
+  $('place-note').textContent = viewers.length > 0
+    ? 'This place is shared, so these people will see it: ' + viewers.join(', ')
     : '';
 }
 
@@ -1031,17 +1150,17 @@ function closePanel() {
 }
 
 function saveEditForm() {
-  const title = $('item-name').value.trim();
-  if (!title) {
-    $('item-name').value = ''; // spaces only
-    $('item-name').focus();
-    return;
-  }
   const item = findShown(panelItemId);
   const place = findItem($('place').value);
   if (item) {
-    saveItem(item, title, place);
+    saveSettings(item, place);
   } else if (!panelItemId && place) {
+    const title = $('item-name').value.trim();
+    if (!title) {
+      $('item-name').value = ''; // spaces only
+      $('item-name').focus();
+      return;
+    }
     const added = newItem(place.id, title, 'none', $('new-items').value);
     state.items.push(added);
     state.current = added.id;
@@ -1053,8 +1172,8 @@ function saveEditForm() {
   $('new-item').focus();
 }
 
-function saveItem(item, title, place) {
-  const fields = { title: title, whenDone: $('when-done').value };
+function saveSettings(item, place) {
+  const fields = { whenDone: $('when-done').value };
   const moves = place && place.id !== item.parent && mayMove(item, place);
   if (moves) {
     Object.assign(fields, fieldsForMove(item, place.id, topOf(place.id)));
@@ -1067,10 +1186,11 @@ function saveItem(item, title, place) {
       delete fields[name]; // send only what is different
     }
   }
+  const viewers = moves ? newViewers(item, place) : [];
   const step = undoStep(item, fields);
   change(item, fields);
   if (moves) {
-    offerUndo('Moved ' + title, [step], '');
+    offerMoveUndo(item, step, viewers);
   }
 }
 
@@ -1242,56 +1362,67 @@ function fieldsForMove(item, parent, position) {
   return fields;
 }
 
-// Puts an item just above or below another one.
-function placeNextTo(id, otherId, below) {
+// Puts an item next to another one, or inside it. `where` is 'above', 'below' or
+// 'inside'.
+function placeItem(id, otherId, where) {
   const item = findShown(id);
   const other = findShown(otherId);
   if (!item || !other || pathUp(other).includes(item)) {
     return;
   }
   // Right below an unfolded item is the first place inside it.
-  let parent = other.parent;
-  if (below && state.unfolded[otherId] && itemsIn(otherId).length > 0) {
-    parent = otherId;
-  }
+  const isUnfolded = state.unfolded[otherId] && itemsIn(otherId).length > 0;
+  const goesInside = where === 'inside' || (where === 'below' && isUnfolded);
+  const parent = goesInside ? otherId : other.parent;
   if (parent !== item.parent && !mayMove(item, findItem(parent))) {
     showProblem('cannot_move');
     return;
   }
-  const inside = itemsIn(parent).filter((sibling) => sibling !== item);
-  let index = inside.indexOf(other); // -1 if we are going inside it
-  if (below) {
-    index++;
-  }
+
   // Positions are fractions, so there is always room between two of them.
   let position = topOf(parent);
-  if (index > 0) {
-    const above = inside[index - 1].position;
-    position = index < inside.length ? (above + inside[index].position) / 2 : above + 1;
+  if (!goesInside) {
+    const inside = itemsIn(parent).filter((sibling) => sibling !== item);
+    const index = inside.indexOf(other) + (where === 'below' ? 1 : 0);
+    if (index > 0) {
+      const above = inside[index - 1].position;
+      position = index < inside.length ? (above + inside[index].position) / 2 : above + 1;
+    }
   }
 
   const fields = fieldsForMove(item, parent, position);
   const step = undoStep(item, fields);
   const moved = parent !== item.parent;
+  const viewers = newViewers(item, findItem(parent));
   change(item, fields);
   dataChanged();
   if (moved) {
-    const others = othersOn(item);
-    const seen = others.length > 0 ? '. Seen by ' + others.join(', ') : '';
-    offerUndo('Moved ' + item.title + seen, [step], '');
+    offerMoveUndo(item, step, viewers);
   }
 }
 
-// A handle works with a finger, a mouse, and the arrow keys. "Pointer" events are
-// the browser's name for finger, pen and mouse together.
+function offerMoveUndo(item, step, viewers) {
+  const place = item.parent === state.home ? 'your lists' : findItem(item.parent).title;
+  const seen = viewers.length > 0 ? '. Now also seen by ' + viewers.join(', ') : '';
+  offerUndo('Moved ' + item.title + ' to ' + place + seen, [step], '');
+}
+
+// A mouse can drag a row by any part of it. A finger needs the handle, because
+// anywhere else it scrolls the page. "Pointer" events are the browser's name for
+// mouse, finger and pen together.
+function makeDraggable(row, id) {
+  row.addEventListener('pointerdown', (event) => {
+    const byMouse = event.pointerType === 'mouse' && event.button === 0;
+    if ((byMouse && !event.target.closest('input')) || event.target.closest('.handle')) {
+      drag = { id: id, row: row, x: event.clientX, y: event.clientY, moved: false, over: null, where: '' };
+    }
+  });
+}
+
 function makeHandle(item) {
   const handle = makeButton('\u2261', () => {});
   handle.className = 'handle';
   handle.setAttribute('aria-label', 'Move ' + item.title + ' with the up and down keys');
-  handle.addEventListener('pointerdown', (event) => startDrag(event, item.id));
-  handle.addEventListener('pointermove', moveDrag);
-  handle.addEventListener('pointerup', () => endDrag(true));
-  handle.addEventListener('pointercancel', () => endDrag(false));
   handle.addEventListener('keydown', (event) => {
     if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
       event.preventDefault(); // don't scroll the page
@@ -1301,32 +1432,63 @@ function makeHandle(item) {
   return handle;
 }
 
-function startDrag(event, id) {
-  const row = event.target.closest('li'); // the row that the handle is in
-  event.target.setPointerCapture(event.pointerId); // send all moves to the handle
-  row.classList.add('dragged');
-  drag = { id: id, list: row.parentElement, over: null, below: false };
-}
-
-// Marks where the row would land.
+// Runs for every movement anywhere on the page. It marks where the row would land.
 function moveDrag(event) {
   if (!drag) {
     return;
   }
+  if (event.buttons === 0) {
+    endDrag(false); // the mouse button was let go outside the window
+    return;
+  }
+  if (!drag.moved) {
+    // A click can shake a little, so it only becomes a drag after 6 pixels.
+    if (Math.hypot(event.clientX - drag.x, event.clientY - drag.y) < 6) {
+      return;
+    }
+    if (!drag.row.isConnected) {
+      drag = null; // the page was redrawn since the mouse button went down
+      return;
+    }
+    drag.moved = true;
+    drag.row.classList.add('dragged');
+    document.body.classList.add('dragging');
+  }
   if (event.clientY < 60 || event.clientY > window.innerHeight - 60) {
     window.scrollBy(0, event.clientY < 60 ? -12 : 12);
   }
-  if (drag.over) {
-    drag.over.classList.remove('drop-above', 'drop-below');
-    drag.over = null;
-  }
-  const under = document.elementFromPoint(event.clientX, event.clientY);
-  const row = under ? under.closest('li') : null;
-  if (row && row.parentElement === drag.list && row.dataset.id !== drag.id) {
+  markPlace(document.elementFromPoint(event.clientX, event.clientY), event.clientY);
+}
+
+// The outer quarters of a row mean above and below it, and the middle means inside.
+// Anywhere else next to the lists means inside the open item.
+function markPlace(under, y) {
+  clearMark();
+  const row = under ? under.closest('li[data-id]') : null;
+  const area = under ? under.closest('#app') : null;
+  if (row && row.dataset.id !== drag.id) {
     const box = row.getBoundingClientRect();
+    const part = (y - box.top) / box.height; // 0 at the top, 1 at the bottom
     drag.over = row;
-    drag.below = event.clientY > box.top + box.height / 2;
-    row.classList.add(drag.below ? 'drop-below' : 'drop-above');
+    drag.where = 'inside';
+    if (part < 0.25) {
+      drag.where = 'above';
+    } else if (part > 0.75) {
+      drag.where = 'below';
+    }
+  } else if (area && !row && findItem(drag.id).parent !== state.current) {
+    drag.over = area;
+    drag.where = 'inside';
+  }
+  if (drag.over) {
+    drag.over.classList.add('drop-' + drag.where);
+  }
+}
+
+function clearMark() {
+  if (drag.over) {
+    drag.over.classList.remove('drop-above', 'drop-below', 'drop-inside');
+    drag.over = null;
   }
 }
 
@@ -1334,10 +1496,18 @@ function endDrag(drop) {
   if (!drag) {
     return;
   }
-  const { id, over, below } = drag; // takes these three fields out of the object
+  // This takes some fields out of the object, into variables with the same names.
+  const { id, moved, over, where } = drag;
+  if (moved) {
+    clearMark();
+    document.body.classList.remove('dragging');
+  }
   drag = null;
+  if (!moved) {
+    return; // it was a click, and the button that was clicked hears about it next
+  }
   if (drop && over) {
-    placeNextTo(id, over.dataset.id, below);
+    placeItem(id, over.dataset.id || state.current, where);
   }
   render();
 }
@@ -1352,7 +1522,7 @@ function moveOneRow(id, list, down) {
     other = rows.slice(index).find(isOutside);
   }
   if (other) {
-    placeNextTo(id, other.dataset.id, down);
+    placeItem(id, other.dataset.id, down ? 'below' : 'above');
     focusRow(list, id, '.handle');
   }
 }
@@ -1535,6 +1705,9 @@ $('undo').addEventListener('click', undo);
 $('go-up').addEventListener('click', goUp);
 $('new-list').addEventListener('click', () => openEditForm(''));
 $('find-list').addEventListener('click', openFindForm);
+document.addEventListener('pointermove', moveDrag);
+document.addEventListener('pointerup', () => endDrag(true));
+document.addEventListener('pointercancel', () => endDrag(false));
 $('arrange').addEventListener('click', toggleArranging);
 $('arrange-lists').addEventListener('click', toggleArranging);
 $('edit-item').addEventListener('click', () => openEditForm(state.current));
@@ -1587,13 +1760,14 @@ window.addEventListener('storage', (event) => {
   if (state.user !== oldUser) {
     needsSignIn = !state.user;
     arranging = false;
+    editingId = '';
     drag = null;
     panel = '';
     choosingList = false;
     waiting = 0;
     hideUndo();
   }
-  if (!drag) {
+  if (!isBusy()) {
     render();
   }
 });

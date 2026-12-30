@@ -268,11 +268,12 @@ Some fields are there for later and nothing on the page uses them yet: `subtitle
 
 ## Moving an item
 
-Press **Arrange**, and each row gets a handle. It works with a finger, a mouse or the arrow keys, and all of it is in `app.js`.
+A mouse can drag any row. A finger needs the handles that **Arrange** shows, because anywhere else it scrolls the page. All of this is in `app.js`.
 
-- **Following the finger.** The browser sends `pointerdown`, then many `pointermove` events, then `pointerup`. `startDrag`, `moveDrag` and `endDrag` handle them. Normally an event goes to whatever is under the finger. `setPointerCapture` sends them all to the handle where the drag began.
-- **One variable holds the state.** `drag` is `null` when nothing is being dragged. A state machine on a robot would do the same with an `enum`. While it is set, `sync` doesn't redraw, because that would replace the row under the finger.
-- **Finding the place.** `placeNextTo` works out the new `parent` and `position`. Positions are fractions, so an item between 3 and 4 gets 3.5 and no other item has to change. Every number in JavaScript is a C `double`, so this could only run out after about 50 moves into the same gap.
+- **Following the mouse or finger.** The browser sends `pointerdown`, then many `pointermove` events, then `pointerup`. `makeDraggable` listens for the first one on each row. `moveDrag` and `endDrag` listen on the whole `document`, because by then the pointer can be anywhere.
+- **Click or drag?** Both start with the button going down. `drag.moved` stays `false` until the mouse has moved 6 pixels, much like debouncing a switch.
+- **One variable holds the state.** `drag` is `null` when nothing is being dragged. A state machine on a robot would do the same with an `enum`. During a drag, `sync` doesn't redraw, because that would replace the row that is being dragged. `isBusy` checks this, and also whether someone is editing a title.
+- **Finding the place.** `markPlace` asks the browser which row is under the pointer. The top quarter of a row means above it, the bottom quarter means below it, and the middle means inside it. `placeItem` works out the new `parent` and `position`. Positions are fractions, so an item between 3 and 4 gets 3.5 and no other item has to change. Every number in JavaScript is a C `double`, so this could only run out after about 50 moves into the same gap.
 
 `mayMove` first checks two things: an item can't go inside itself, and only its owner can take something out of a shared list. The server checks both again, in `mayChange`.
 

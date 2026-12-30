@@ -10,17 +10,17 @@ The number in brackets is the git commit where that version ends. The newest ver
 
 **Added**
 
-- Any item can hold other items, as deep as you like. Tap an item to open it, then add things inside. The button above the title leads one level up.
+- Any item can hold other items, as deep as you like. The list icon on its row opens it, so that you can add things inside. The button above the title leads one level up.
 - An arrow next to an item with something inside unfolds it in place. Checking off an item folds it shut and leaves what is inside as it was.
 - A third choice for items: no checkbox, only a dot. It suits categories, names and recipe steps.
-- **Edit** works on every item. It sets the name, what checking it off does, what new items inside it start with, and what it is inside.
-- **Arrange** shows a handle on each row, to drag it to another place. The up and down keys work too. Moving something to another list can be undone.
-- Before you move something into a shared list with **Edit**, the form names the people who will see it. After dragging, the Undo bar does.
+- The gear icon on each row opens the item's settings: what checking it off does, what new items inside it start with, and what it is inside.
+- With a mouse, drag any row to another place. This also works between the lists on the left and the open list, and into the middle of another row to put it inside. On a touch screen, press **Arrange** first to get a handle on each row. The handles also work with the up and down keys. Moving something to another list can be undone.
+- If moving something means that more people can see it, the settings name them before you save. After dragging, the Undo bar does.
 - [QUICKSTART.md](QUICKSTART.md), with `todo-copy.sh` to make a test copy with your own lists, and `todo-update.sh` to back up and update the live app.
 
 **Changed**
 
-- Tapping an item's text opens it. Before, that edited the text, which is now under **Edit**.
+- Tapping the title above an open list edits it, as it does on the rows. **Edit list** is now called **Settings**.
 - Checking off an item that goes away when checked asks first if there are unfinished items inside.
 - A list's rule for checked items is now two settings. If you change what new items start with, the items that still have the old setting change too. Lists inside it keep theirs.
 
