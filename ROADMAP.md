@@ -6,12 +6,6 @@ The long-run goal is one app for to-dos, notes, recipes, shopping lists and memo
 
 Sizes are rough guesses. Add new ideas at the end of **Later**. When something is finished, take it out here and describe it in the changelog.
 
-## Being built
-
-| Feature | Size | Notes |
-|---|---|---|
-| Faster updates between devices | Medium | A change should show up for everyone else within a second, for example when two people shop from one list. Today it can take 30 seconds. |
-
 ## Next
 
 In this order:
