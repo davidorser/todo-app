@@ -4,7 +4,7 @@ Small to-do list app. Runs on phones and computers. Features so far:
 * Lists can hold other lists and to-dos, as deep as you like.
 * Each list can keep its checked items, as for packing, or delete them, as for groceries.
 * Any item can have a note, for longer text such as cooking steps.
-* Import a list from pasted text or a text file.
+* Import your lists from Microsoft To Do and Google Keep, or from any text.
 * Lists are sharable between users, and everyone on a list can share it further.
 * Changes show up on everyone's screen in less than a second.
 * Every change is recorded, for a history that the page will show in a later version.
@@ -15,6 +15,7 @@ One Go program serves a javascript web page, handles sign-in and keeps everyone'
 |---|---|
 | [DOCKER.md](DOCKER.md) | Install and update it with Docker. Start here. |
 | [QUICKTEST.md](QUICKTEST.md) | Make a test copy with your own lists, and update the live app. Each has a script. |
+| [IMPORT_INSTRUCTIONS.md](IMPORT_INSTRUCTIONS.md) | Bring over lists from Microsoft To Do, Google Keep or a text file |
 | [CHANGELOG.md](CHANGELOG.md) | What changed in each version |
 | [ROADMAP.md](ROADMAP.md) | What may come next |
 | [compose.yaml](compose.yaml) | How Docker runs it: port, folder and user |
@@ -24,32 +25,13 @@ One Go program serves a javascript web page, handles sign-in and keeps everyone'
 
 ## Import a list
 
-Press **Import** and paste text such as this, or choose a text file with it:
+**Import** makes lists from what you already have in another app:
 
-```
-# Camping trip
-## Food
-Marshmallows
-[x] Coffee
-## Gear
-Tent
-    Poles
-    Pegs
-```
+* **Microsoft To Do:** choose **Email list** in the menu of a list, copy the text, and paste it.
+* **Google Keep:** choose the zip file that you get from Google Takeout.
+* **Anything else:** paste text, or choose a text file, with one item on each line.
 
-| In the text | What it becomes |
-|---|---|
-| A line | An item. Empty lines are skipped |
-| `# ` on the first line | The name of the list. Without it, the name of the file is used, or you type one |
-| Spaces or a tab before a line | It goes inside the line above that is further to the left |
-| `## ` | A heading: an item with no checkbox. The lines below it go inside, up to the next heading. `### ` goes inside `## `, and so on |
-| `[x] ` | An item that is already checked off |
-| `[ ] ` | An item with a checkbox, even in a list that you import without checkboxes |
-| `- `, `* `, `+ ` or `• ` before an item | Left out |
-
-**From Microsoft To Do:** choose **Email list** in the "..." menu of a list, copy all the text of the email, and paste it into **Import**. Steps go inside their task, and notes stay with it. Due dates and the star for important tasks stay in the text. If you choose **No Checkbox**, only the completed tasks have one.
-
-This is a small part of Markdown, so lists from many other apps work as they are. The list is an ordinary one afterwards, and you can move it into another list in its settings.
+[IMPORT_INSTRUCTIONS.md](IMPORT_INSTRUCTIONS.md) has the steps, what comes along, and the text format.
 
 ## Build it
 

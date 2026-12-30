@@ -37,6 +37,9 @@ const PROBLEMS = {
   cannot_move: 'Only its owner can move that there.',
   no_list: 'You can\u2019t do that any more, because this list has changed.',
   not_saved: 'This list isn\u2019t saved on the server yet. Check your connection and try again.',
+  no_keep_notes: 'There are no Google Keep notes in there. Choose the zip file from Google Takeout, or the .json files in its Keep folder.',
+  bad_zip: 'That zip file can\u2019t be read. Unpack it, and choose the .json files in its Keep folder.',
+  one_file: 'Choose one text file at a time.',
   not_text: 'That file isn\u2019t plain text, or it is too big. If it is a document, copy its text and paste it here.',
   unreachable: 'Can\u2019t reach the server. Check your connection and try again.',
 };
@@ -65,6 +68,7 @@ let foundLists = null; // the lists found by the last search, or null while it r
 let foundText = ''; // what that search was for
 let waiting = 0; // how many lists others have shared with us that we haven't added
 let importFile = ''; // the name of the file that was chosen for an import, or ''
+let importKeep = null; // what readKeep made of the chosen files, if they are from Google Keep
 let importName = ''; // the list name that the page filled in by itself, or ''
 let listToShow = ''; // the id of a list to show as soon as the server has sent it
 let undoSteps = []; // what Undo has to put back, see offerUndo
@@ -1609,6 +1613,7 @@ function openImportForm() {
   openPanel('import', '');
   importFile = '';
   importName = '';
+  importKeep = null;
   $('import-text').value = '';
   $('import-file').value = '';
   $('import-name').value = '';
@@ -1620,6 +1625,16 @@ function openImportForm() {
 
 // Says what the text would become, and fills in the name unless someone typed one.
 function importChanged() {
+  const isKeep = importKeep !== null;
+  $('import-form').classList.toggle('from-keep', isKeep); // see style.css
+  $('import-text').disabled = isKeep; // a disabled box may stay empty
+  $('import-name').disabled = isKeep;
+  $('import-lists').hidden = !isKeep;
+  $('save-import').textContent = isKeep && importKeep.lists.length > 1 ? 'Create lists' : 'Create list';
+  if (isKeep) {
+    describeKeep();
+    return;
+  }
   const text = $('import-text').value;
   const list = readList(text);
   const name = list.title || importFile;
@@ -1633,14 +1648,63 @@ function importChanged() {
   $('import-note').textContent = list.problem || (text ? note : '');
 }
 
-// Puts the text of the chosen file in the box, where it can still be changed. The
-// file is not sent anywhere: the browser reads it.
-async function readImportFile() {
-  const file = $('import-file').files[0];
-  if (!file) {
+// Says what the notes from Google Keep would become, and what is left out.
+function describeKeep() {
+  const { lists, problem, pictures, trashed } = importKeep;
+  $('import-lists').replaceChildren();
+  for (const list of lists) {
+    const row = document.createElement('li');
+    row.textContent = list.title + ' (' + countOf(list.lines.length, 'item') + ')';
+    $('import-lists').append(row);
+  }
+  const left = [];
+  if (pictures > 0) {
+    left.push(countOf(pictures, 'picture'));
+  }
+  if (trashed > 0) {
+    left.push(countOf(trashed, 'note') + ' from the trash');
+  }
+  $('import-note').textContent = problem || 'This makes ' + countOf(lists.length, 'list') + '.' +
+    (left.length > 0 ? ' Left out: ' + left.join(' and ') + '.' : '');
+}
+
+function countOf(number, word) {
+  return number + ' ' + word + (number === 1 ? '' : 's');
+}
+
+// Reads the chosen files. They are not sent anywhere: the browser reads them.
+async function readImportFiles() {
+  const files = [...$('import-file').files]; // a real array, which has more functions
+  if (files.length === 0) {
     return;
   }
   showProblem('');
+  importKeep = null;
+  importChanged();
+  const isKeep = files.some((file) => /\.(zip|json)$/i.test(file.name));
+  if (!isKeep && files.length === 1) {
+    await readTextFile(files[0]);
+    return;
+  }
+  let problem = isKeep ? '' : 'one_file';
+  if (isKeep) {
+    try {
+      const keep = readKeep(await keepNotes(files));
+      problem = keep.lists.length === 0 ? 'no_keep_notes' : '';
+      importKeep = problem ? null : keep;
+    } catch {
+      problem = 'bad_zip';
+    }
+  }
+  if (problem) {
+    $('import-file').value = '';
+    showProblem(problem);
+  }
+  importChanged();
+}
+
+// Puts the text of a file in the box, where it can still be changed.
+async function readTextFile(file) {
   let text = '';
   try {
     // Don't even open something huge, such as a video.
@@ -1660,6 +1724,10 @@ async function readImportFile() {
 }
 
 function saveImport() {
+  if (importKeep) {
+    saveKeep();
+    return;
+  }
   const list = readList($('import-text').value);
   const name = $('import-name').value.trim();
   if (list.problem || list.lines.length === 0) {
@@ -1672,6 +1740,10 @@ function saveImport() {
     return;
   }
   state.current = addImported(name, $('import-items').value, list.lines);
+  importDone();
+}
+
+function importDone() {
   panel = '';
   dataChanged();
   scrollToCurrentList();
@@ -1707,6 +1779,161 @@ function addImported(name, setting, lines) {
     state.items.push(item);
   }
   return list.id;
+}
+
+// ---- Importing from Google Keep ----
+
+// Google Takeout gives a zip file with a .json file for each note, such as:
+//
+//	{ "title": "Shopping", "isTrashed": false,
+//	  "listContent": [{ "text": "onions", "isChecked": false }] }
+//
+// A note that isn't a checklist has "textContent" instead, with all of its text.
+
+// Finds the notes in the chosen files, and returns them as an array of objects.
+async function keepNotes(files) {
+  const texts = [];
+  for (const file of files) {
+    if (/\.zip$/i.test(file.name)) {
+      texts.push(...await unzip(file)); // adds every text in the array
+    } else if (/\.json$/i.test(file.name)) {
+      texts.push(await file.text());
+    }
+  }
+  const notes = [];
+  for (const text of texts) {
+    let note = null;
+    try {
+      note = JSON.parse(text); // turns JSON into objects and arrays
+    } catch {
+      // Not JSON after all.
+    }
+    // Every note from Keep has isTrashed, and other .json files don't.
+    if (note && typeof note.isTrashed === 'boolean') {
+      notes.push(note);
+    }
+  }
+  return notes;
+}
+
+// Takes the text of every .json file out of a zip file.
+//
+// A zip file is read from its end. There is a small record, which says where the table
+// of contents starts and how many files it has. Each entry in that table says where its
+// file is. A DataView reads numbers from bytes, like casting a pointer in C. `true`
+// means that the lowest byte comes first.
+async function unzip(file) {
+  const bytes = new DataView(await file.arrayBuffer());
+  let end = bytes.byteLength - 22; // the size of the last record
+  while (bytes.getUint32(end, true) !== 0x06054b50) { // its first 4 bytes
+    end--; // below 0, getUint32 throws an error
+  }
+  const count = bytes.getUint16(end + 10, true);
+  let entry = bytes.getUint32(end + 16, true);
+  const texts = [];
+  for (let i = 0; i < count; i++) {
+    const isPacked = bytes.getUint16(entry + 10, true) !== 0;
+    const size = bytes.getUint32(entry + 20, true);
+    const nameLength = bytes.getUint16(entry + 28, true);
+    const name = new TextDecoder().decode(new Uint8Array(bytes.buffer, entry + 46, nameLength));
+    if (/\.json$/i.test(name)) {
+      // Right before the file, its name and some more are repeated.
+      const start = bytes.getUint32(entry + 42, true);
+      const data = start + 30 + bytes.getUint16(start + 26, true) + bytes.getUint16(start + 28, true);
+      let stream = file.slice(data, data + size).stream();
+      if (isPacked) {
+        stream = stream.pipeThrough(new DecompressionStream('deflate-raw'));
+      }
+      texts.push(await new Response(stream).text()); // reads the stream to its end
+    }
+    entry += 46 + nameLength + bytes.getUint16(entry + 30, true) + bytes.getUint16(entry + 32, true);
+  }
+  return texts;
+}
+
+// Turns the notes into lists: one for each checklist, and one with all other notes. It
+// changes nothing yet. Each list has the same `lines` as in readList.
+function readKeep(notes) {
+  const lists = [];
+  const others = [];
+  let pictures = 0;
+  let trashed = 0;
+  for (const note of notes) {
+    if (note.isTrashed) {
+      trashed++;
+      continue;
+    }
+    pictures += (note.attachments || []).length;
+    if (note.listContent) {
+      const lines = note.listContent
+        .map((entry) => keepLine(entry.text, entry.isChecked))
+        .filter((line) => line.title); // without the empty ones
+      const title = keepLine(note.title, false).title || keepDate(note);
+      if (lines.length > 0) {
+        lists.push({ title, lines, isNotes: false });
+      }
+    } else {
+      // Without a title, the first line of the text takes its place.
+      const line = keepLine((note.title || '') + '\n' + (note.textContent || ''), false);
+      line.dot = true;
+      if (line.title) {
+        others.push(line);
+      }
+    }
+  }
+  if (others.length > 0) {
+    lists.push({ title: 'Google Keep notes', lines: others, isNotes: true });
+  }
+  return { lists, pictures, trashed, problem: keepProblem(lists) };
+}
+
+function keepProblem(lists) {
+  let count = 0;
+  for (const list of lists) {
+    count += list.lines.length;
+    const long = list.lines.find((line) => line.note.length > MAX_NOTE);
+    if (long) {
+      return '\u201c' + long.title + '\u201d is too long. A note can have ' + MAX_NOTE + ' characters.';
+    }
+  }
+  return count > MAX_IMPORT
+    ? 'That is ' + count + ' items, and one import can take ' + MAX_IMPORT + '. Unpack the zip file, and choose some of the .json files at a time.'
+    : '';
+}
+
+// Makes an item of some text. The first line is its title and the rest its note. If
+// that line is too long for a title, the note has all of it.
+function keepLine(text, isChecked) {
+  // \u0085 is a space for the server, but not for trim, see withoutBullet.
+  const all = String(text || '').replace(/^[\s\u0085]+|[\s\u0085]+$/g, '');
+  const end = all.indexOf('\n');
+  let title = (end === -1 ? all : all.slice(0, end)).trim();
+  let note = end === -1 ? '' : all.slice(end).trim();
+  if (title.length > MAX_TITLE) {
+    title = title.slice(0, MAX_TITLE - 1) + '\u2026';
+    note = all;
+  }
+  return { title, note, parent: -1, dot: false, box: isChecked ? '[x]' : '' };
+}
+
+// A name for a checklist without one. Keep counts in millionths of a second.
+function keepDate(note) {
+  return 'List from ' + new Date((note.createdTimestampUsec || 0) / 1000).toLocaleDateString();
+}
+
+function saveKeep() {
+  const { lists, problem } = importKeep;
+  if (problem) {
+    $('import-file').focus(); // the note below it says what is wrong
+    return;
+  }
+  // A new list goes above the others, so the last one is made first.
+  for (const list of lists.toReversed()) {
+    const setting = list.isNotes ? 'none' : $('import-items').value;
+    state.current = addImported(list.title, setting, list.lines);
+  }
+  choosingList = lists.length > 1; // a phone then shows all lists
+  importDone();
 }
 
 // ---- Sharing lists ----
@@ -2159,6 +2386,7 @@ async function submitSignIn() {
   offline = false;
   saveState();
   render();
+  readyToAdd();
   sync();
 }
 
@@ -2244,7 +2472,7 @@ $('edit-form').addEventListener('submit', (event) => {
 $('import-list').addEventListener('click', openImportForm);
 $('cancel-import').addEventListener('click', closePanel);
 $('import-text').addEventListener('input', importChanged);
-$('import-file').addEventListener('change', readImportFile);
+$('import-file').addEventListener('change', readImportFiles);
 $('import-form').addEventListener('submit', (event) => {
   event.preventDefault();
   saveImport();

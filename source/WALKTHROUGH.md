@@ -313,7 +313,7 @@ A mouse can drag any row. A finger needs the handles that **Arrange** shows, bec
 
 **Import** turns text into items. All of it runs in the page, in `app.js`. The server isn't involved: it gets the new items through `sync`, as if you had typed them one by one very quickly.
 
-1. **`readImportFile`** reads the file you choose and puts its text in the box. `await file.text()` is like `fopen` and `fread` in one call. A page can only read a file that you picked yourself.
+1. **`readImportFiles`** looks at the files you choose. For a text file, `readTextFile` puts its text in the box. Files from Google Keep go [another way](#reading-a-zip-file-from-google-keep). `await file.text()` is like `fopen` and `fread` in one call. A page can only read a file that you picked yourself.
 2. **`readList`** goes through the text and returns an array with one object for each item. It changes nothing, so `importChanged` can run it at every key press to count the items.
 3. **`addImported`** makes the real items when you press **Create list**.
 
@@ -339,6 +339,26 @@ const hashes = line.title.match(/^(#{1,6})\s+/);
 ```
 
 Read it as "at the start (`^`), one to six `#`, then one or more spaces (`\s+`)". The result is `null` if the text doesn't fit. Otherwise it is an array: `hashes[0]` is everything that fitted, and `hashes[1]` is the part in round brackets, so its length is the level of the heading. PHP's `preg_match` and Python's `re` use nearly the same patterns.
+
+## Reading a zip file from Google Keep
+
+Google gives you a zip file with one small `.json` file for each note. This is the part of the page that looks most like C.
+
+1. **`unzip`** finds the `.json` files in the zip file and returns their text.
+2. **`keepNotes`** turns each text into an object with `JSON.parse`, and leaves out what isn't a note from Keep. After that, `note.title` just works. JavaScript needs no struct for it, because JSON is JavaScript's own way to write an object.
+3. **`readKeep`** makes the lists. They have the same `lines` as those from `readList`, so `addImported` can make the items of both.
+
+**A zip file is read from its end.** The last record, 22 bytes long, says where the table of contents starts. Each entry in that table says where its file starts and how big it is. In C you would `fseek` to the end, read into a struct, and `fseek` again. JavaScript has no structs or pointers, so a `DataView` does it with a position in bytes:
+
+```js
+const count = bytes.getUint16(end + 10, true);
+```
+
+This is like `*(uint16_t *)(bytes + end + 10)`. The `true` means that the lowest byte comes first, as on a PC. Reading outside the file is an error here and not a crash, and `unzip` uses that: if there is no last record, it runs off the start, and `readImportFiles` catches the error.
+
+**The files in it are compressed.** The browser has the code for that already. `pipeThrough` sends the bytes through a `DecompressionStream`, like `|` between two commands in a shell.
+
+**`map` and `filter`** come up in `readKeep`. `map` makes a new array by calling a function for each element, and `filter` makes one with only the elements for which the function gives something true. In Python, both together are `[f(x) for x in list if ok(x)]`.
 
 ## How the items are stored
 

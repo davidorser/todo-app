@@ -1,0 +1,111 @@
+# Import your lists
+
+You can bring lists over from Microsoft To Do and Google Keep, or paste any text with one item on each line. Everything starts with **Import**, below **+ New list**. On a phone, press **‹ All lists** to see it.
+
+| From | How | What comes along |
+|---|---|---|
+| [Microsoft To Do](#from-microsoft-to-do) | Copy and paste, one list at a time | Tasks, steps, notes and check marks |
+| [Google Keep](#from-google-keep) | One zip file with everything | Checklists, notes and check marks |
+| [Anything else](#from-any-other-text) | Copy and paste, or a text file | Items, items inside others, and check marks |
+
+Nothing changes in the app you import from. If an import isn't what you wanted, delete the new list and try again.
+
+## From Microsoft To Do
+
+[Microsoft is retiring To Do on June 30, 2027](https://office-watch.com/2026/microsoft-to-do-retirement/), so bring your lists over before then.
+
+1. Open a list in Microsoft To Do on a computer.
+2. Press the **...** button at the top right of the list, then **Email list**.
+
+   ![The menu of a list in Microsoft To Do for Windows, with the "..." button and "Email list" marked](images/microsoft-todo-email-list.png)
+
+3. Most list imports will be big enough you'll be prompted to load the list into the cut-n-paste buffer. For small imports, in the email, click in the text area, Select all Ctrl+A, and copy it with Ctrl+C.
+4. In this ToDo app, press **Import** and paste the text into the big box. The name of the list fills itself in.
+5. Check the line below the box, such as "This makes 88 items, 21 with a note."
+6. Choose what happens [when items are checked off](#when-checked-off).
+7. Press **Create list**.
+
+**What it becomes**
+
+* A task becomes an item, and its steps go inside it.
+* A note stays with its task, with its line breaks.
+* Completed tasks are checked off already.
+* A step of several lines becomes one item for each line.
+* Due dates and the star for important tasks aren't read. If the email has them, they stay in the text.
+
+## From Google Keep
+
+Google packs all your notes into one zip file.
+
+1. Go to [takeout.google.com](https://takeout.google.com) and sign in with the account that has your notes.
+2. Press **Deselect all**. Then scroll down to **Keep** and check only that box.
+3. Press **Next step** at the bottom. Leave the file type on zip.
+4. Press **Create export**. Google sends you an email when the file is ready. That can take a few minutes, or sometimes days.
+5. Download the zip file with the link in that email. The link works for about a week. You don't have to unpack the file.
+6. In this app, press **Import** and choose the zip file. The page shows which lists you will get.
+7. Choose what happens [when items are checked off](#when-checked-off), and press **Create lists**.
+
+**What it becomes**
+
+* Each checklist becomes a list, with its checked items checked off. If it has no name, it gets the date it was made.
+* All other notes go together in one list, **Google Keep notes**. A note without a title gets its first line as the title.
+* An item of several lines gets the first line as its title, and the rest as its note.
+
+**What stays behind**
+
+* Pictures, labels, colors, and the people you share a note with.
+* Notes in the trash.
+* Which items were inside others. Google's file doesn't say, so they all come in at the same level. You can move them afterwards with **Arrange**.
+
+**To bring over only some notes,** unpack the zip file, press **Import**, and choose their `.json` files in the `Keep` folder. You can choose several at once.
+
+## From any other text
+
+Paste the text into **Import**, or choose a text file (`.txt` or `.md`). Each line becomes an item:
+
+```
+# Camping trip
+## Food
+Marshmallows
+[x] Coffee
+## Gear
+Tent
+    Poles
+    Pegs
+```
+
+| In the text | What it becomes |
+|---|---|
+| A line | An item. Empty lines are skipped |
+| `# ` on the first line | The name of the list. Without it, the name of the file is used, or you type one |
+| Spaces or a tab before a line | It goes inside the line above that is further to the left |
+| `## ` | A heading: an item with no checkbox. The lines below it go inside, up to the next heading. `### ` goes inside `## `, and so on |
+| `[x] ` | An item that is already checked off |
+| `[ ] ` | An item with a checkbox, even in a list that you import without checkboxes |
+| `- `, `* `, `+ ` or `• ` before an item | Left out |
+
+This is a small part of Markdown, so lists from many other apps work as they are.
+
+## When checked off
+
+The last choice on the page is for all items of the import:
+
+| Choice | Good for |
+|---|---|
+| **Keep Them** | Lists you use again, such as packing. Checked items move to **Done** |
+| **Delete Them** | Groceries and to-dos. An item goes away when you check it off |
+| **No Checkbox At All** | Names, steps and other lists to read. Items that were checked off already still get a checkbox |
+
+The **Google Keep notes** list never has checkboxes. You can change all of this later in the **Settings** of each item.
+
+## If something goes wrong
+
+| The page says | What to do |
+|---|---|
+| "That is 1200 items, and one list can take 1000" | Import the list in two parts |
+| "That is 1200 items, and one import can take 1000" | Unpack the zip file from Google, and choose some of the `.json` files at a time |
+| "Line 12 is too long" | An item can have 500 characters. Split that line in the box |
+| "The note of ... is too long", or "... is too long" | A note can have 10,000 characters. Shorten it in the box. For Google Keep, shorten it there and export again, or leave out its `.json` file |
+| "There are no Google Keep notes in there" | Choose the zip file from Google Takeout, and check that **Keep** was selected there |
+| "That zip file can't be read" | Unpack it, and choose the `.json` files in its `Keep` folder |
+| "That file isn't plain text" | Open the document, copy its text, and paste it into the box |

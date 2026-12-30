@@ -4,9 +4,32 @@ What changed in each version of the to-do app, newest first. Every change to the
 
 The number in brackets is the git commit where that version ends. The newest version has only a link to its pull request, which shows the commit once it is merged. [DOCKER.md](DOCKER.md#update-it) explains how to update, and how to go back to an older version.
 
+## Version 11: import from Google Keep
+
+30 December 2026 ([PR 13](https://github.com/davidorser/todo-app/pull/13))
+
+**Added**
+
+- **Import** reads the zip file that Google Takeout makes of your Google Keep notes. Each checklist becomes a list, with its checked items checked off. All other notes go together in a list called **Google Keep notes**. [IMPORT_INSTRUCTIONS.md](IMPORT_INSTRUCTIONS.md#from-google-keep) explains how to get the file.
+- Before you create the lists, the page shows which ones you will get. It also counts the pictures and the notes from the trash, which are left out.
+- You can also unpack the zip file and choose some of its `.json` files.
+- [IMPORT_INSTRUCTIONS.md](IMPORT_INSTRUCTIONS.md) has the steps for Microsoft To Do, Google Keep and other text, and what each message on the page means.
+
+**Changed**
+
+- The help on the **Import** page has the steps for Microsoft To Do and Google Keep, each under its own heading.
+
+**Fixed**
+
+- Right after signing in, Tab goes to the **Add** box again, and not to **Add note**.
+
+**Before you update**
+
+- Nothing to prepare. The database layout is the same as in version 5. Reload pages that are still open.
+
 ## Version 10: clearer choices, arrows on the left, and an Add note button
 
-30 December 2026 ([PR 11](https://github.com/davidorser/todo-app/pull/11))
+30 December 2026 (`326e4d8`, [PR 11](https://github.com/davidorser/todo-app/pull/11))
 
 **Added**
 
@@ -48,7 +71,7 @@ The number in brackets is the git commit where that version ends. The newest ver
 **Added**
 
 - **Import**, below **+ New list**, makes a new list from text that you paste or take from a text file. Each line becomes an item. Before you create the list, the page says how many items it will have, and you can still change the text.
-- Items can go inside others, be checked off already, or stand below headings. [README.md](README.md#import-a-list) shows the format, and so does the form itself.
+- Items can go inside others, be checked off already, or stand below headings. [IMPORT_INSTRUCTIONS.md](IMPORT_INSTRUCTIONS.md#from-any-other-text) shows the format, and so does the form itself.
 - Import also reads the text that Microsoft To Do makes with **Email list**. Steps go inside their task, and completed tasks are checked off already.
 - One import can have up to 1,000 items of up to 500 characters each. If something doesn't fit, the page says which line and imports nothing.
 

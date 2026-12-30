@@ -104,13 +104,32 @@
 
       <form id="import-form" hidden>
         <h2>Import a list</h2>
-        <label for="import-text">Type or paste the list, one item on each line</label>
-        <textarea id="import-text" rows="10" autocapitalize="sentences" required></textarea>
-        <label for="import-file">Or take it from a text file</label>
-        <input id="import-file" type="file" accept=".txt,.md,text/plain,text/markdown">
+        <label for="import-text" class="typed">Type or paste the list, one item on each line</label>
+        <textarea id="import-text" class="typed" rows="10" autocapitalize="sentences" required></textarea>
+        <label for="import-file">Text file, or zip file from Google Keep</label>
+        <input id="import-file" type="file" multiple accept=".txt,.md,.zip,.json,text/plain,text/markdown,application/zip,application/json">
         <p id="import-note" class="note" role="status"></p>
-        <details>
-          <summary>How to put items inside others, and more</summary>
+        <ul id="import-lists" aria-label="Lists that this makes" hidden></ul>
+        <details class="typed">
+          <summary>From Microsoft To Do</summary>
+          <ol>
+            <li>Open the list in Microsoft To Do on a computer.</li>
+            <li>Press “...” at the top right of the list, then “Email list”.</li>
+            <li>Copy all the text of that email, and paste it into the box above.</li>
+          </ol>
+          <p class="note">Steps go inside their task, notes stay with it, and completed tasks are checked off already. Due dates aren't read.</p>
+        </details>
+        <details class="typed">
+          <summary>From Google Keep</summary>
+          <ol>
+            <li>Go to <a href="https://takeout.google.com" target="_blank" rel="noopener">takeout.google.com</a> and press “Deselect all”. Then check only “Keep”.</li>
+            <li>Press “Next step”, then “Create export”. Google sends you an email when the zip file is ready.</li>
+            <li>Download the zip file, and choose it above. You don't have to unpack it.</li>
+          </ol>
+          <p class="note">Each checklist becomes a list. All other notes go together in one list. Pictures, labels and colors stay behind.</p>
+        </details>
+        <details class="typed">
+          <summary>Typing your own list</summary>
           <pre># Camping trip
 ## Food
 Marshmallows
@@ -125,12 +144,10 @@ Tent
             <li>## makes a heading with no checkbox. The lines below it go inside, up to the next heading.</li>
             <li>[x] is already checked off, and [ ] always gets a checkbox.</li>
             <li>A dash or star before an item is left out.</li>
-            <li>From Microsoft To Do, choose “Email list” in the menu of a list, then copy all the text to here. Steps
-              go inside their task, and notes stay with it.</li>
           </ul>
         </details>
-        <label for="import-name">Name</label>
-        <input id="import-name" type="text" maxlength="500" autocomplete="off" required>
+        <label for="import-name" class="typed">Name</label>
+        <input id="import-name" class="typed" type="text" maxlength="500" autocomplete="off" required>
         <label for="import-items">When checked off:</label>
         <select id="import-items">
           <option value="done">Keep Them (packing, recipes, etc.)</option>
@@ -138,7 +155,7 @@ Tent
           <option value="none">No Checkbox At All (Names, steps, lists, etc.)</option>
         </select>
         <div class="buttons">
-          <button type="submit" class="primary">Create list</button>
+          <button type="submit" class="primary" id="save-import">Create list</button>
           <button type="button" id="cancel-import" class="quiet">Cancel</button>
         </div>
       </form>
