@@ -112,7 +112,7 @@ docker compose up -d
 
 `git switch main` followed by `docker compose up -d` returns to the newest. If a version changes how the database is laid out, going back also needs a backup from before that update, so make one before you update.
 
-Versions 2 and 3 in the [changelog](CHANGELOG.md) changed the layout. The first time a version like that starts, it saves the old database in `data`. The copy's name is `before-lists-` for version 2 and `before-version-3-` for version 3, followed by the date and time and `.sqlite3`. To go back past that version, run `git switch` first, then restore that file as described under Backups, but end with `docker compose up -d` in place of `docker compose start`. Changes made since the update are lost.
+Versions 2, 3 and 5 in the [changelog](CHANGELOG.md) changed the layout. The first time a version like that starts, it saves the old database in `data`. The copy's name is `before-lists-` for version 2, `before-version-3-` for version 3 and `before-version-5-` for version 5, followed by the date and time and `.sqlite3`. To go back past that version, run `git switch` first, then restore that file as described under Backups, but end with `docker compose up -d` in place of `docker compose start`. Changes made since the update are lost.
 
 **Update automatically (optional):** run `crontab -e` and add this line, with your own path to the folder. It checks GitHub every night at 05:30.
 

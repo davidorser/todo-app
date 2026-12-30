@@ -16,110 +16,121 @@
 </head>
 <body>
   <main>
-    <nav id="lists" aria-label="Lists" hidden></nav>
-    <button type="button" id="waiting" class="quiet" hidden></button>
+    <!-- On a wide screen this is a column on the left. On a phone it is a screen
+         of its own, which the "All lists" button opens. See style.css. -->
+    <nav id="lists" aria-labelledby="lists-title" hidden>
+      <h2 id="lists-title">Lists</h2>
+      <ul id="list-buttons"></ul>
+      <button type="button" id="new-list" class="quiet">+ New list</button>
+      <button type="button" id="find-list" class="quiet">Find a list</button>
+    </nav>
 
-    <header id="list-header">
-      <h1 id="title">To-Do</h1>
-      <p id="count" role="status"></p>
-      <button type="button" id="share-list" class="quiet" hidden></button>
-      <button type="button" id="edit-list" class="quiet" hidden>Edit list</button>
-      <p id="shared-note" hidden></p>
-    </header>
+    <div id="content">
+      <button type="button" id="all-lists" class="quiet" hidden>‹ All lists</button>
+      <button type="button" id="waiting" class="quiet" hidden></button>
 
-    <p id="problem" role="alert" hidden></p>
-    <noscript><p>This app needs JavaScript. Please turn it on in your browser settings.</p></noscript>
+      <header id="list-header">
+        <h1 id="title">To-Do</h1>
+        <p id="count" role="status"></p>
+        <button type="button" id="share-list" class="quiet" hidden>Share</button>
+        <button type="button" id="edit-list" class="quiet" hidden>Edit list</button>
+        <p id="shared-note" hidden></p>
+      </header>
 
-    <form id="sign-in" hidden>
-      <p id="insecure" hidden>This page is not using https, so your password could be read on the way to the server.</p>
-      <label for="name">Name</label>
-      <input id="name" type="text" maxlength="60" autocomplete="username" autocapitalize="none" spellcheck="false" required>
-      <div id="code-field" hidden>
-        <label for="code" id="code-label"></label>
-        <input id="code" type="text" maxlength="200" autocomplete="off" autocapitalize="none" spellcheck="false">
-      </div>
-      <label for="password" id="password-label">Password</label>
-      <input id="password" type="password" maxlength="200" autocomplete="current-password" required>
-      <div id="again-field" hidden>
-        <label for="password-again">Same password again</label>
-        <input id="password-again" type="password" maxlength="200" autocomplete="new-password">
-      </div>
-      <button type="submit" id="sign-in-button" class="primary">Sign in</button>
-      <button type="button" id="switch-form" class="quiet">First time here?</button>
-    </form>
+      <p id="problem" role="alert" hidden></p>
+      <noscript><p>This app needs JavaScript. Please turn it on in your browser settings.</p></noscript>
 
-    <form id="list-form" hidden>
-      <h2 id="list-form-title"></h2>
-      <label for="list-name">Name</label>
-      <input id="list-name" type="text" maxlength="60" autocomplete="off" enterkeyhint="done" required>
-      <fieldset>
-        <legend>When I check something off</legend>
-        <label><input type="radio" name="rule" id="rule-keep" checked> Keep it under Done, as for packing</label>
-        <label><input type="radio" name="rule" id="rule-remove"> Remove it, as for groceries</label>
-      </fieldset>
-      <div class="buttons">
-        <button type="submit" id="save-list" class="primary"></button>
-        <button type="button" id="cancel-list" class="quiet">Cancel</button>
-        <button type="button" id="delete-list" class="quiet danger">Delete list</button>
-      </div>
-      <p id="delete-note" class="note">To delete this list, stop sharing it first.</p>
-    </form>
-
-    <form id="share-form" hidden>
-      <h2 id="share-title"></h2>
-      <p id="share-code"></p>
-      <ul id="share-people" aria-label="People on this list"></ul>
-      <div id="share-add">
-        <label for="share-name">Share with</label>
-        <div class="row">
-          <input id="share-name" type="text" maxlength="60" placeholder="Name they sign in with" autocomplete="off" autocapitalize="none" spellcheck="false" enterkeyhint="send">
-          <button type="submit" class="primary">Share</button>
+      <form id="sign-in" hidden>
+        <p id="insecure" hidden>This page is not using https, so your password could be read on the way to the server.</p>
+        <label for="name">Name</label>
+        <input id="name" type="text" maxlength="60" autocomplete="username" autocapitalize="none" spellcheck="false" required>
+        <div id="code-field" hidden>
+          <label for="code" id="code-label"></label>
+          <input id="code" type="text" maxlength="200" autocomplete="off" autocapitalize="none" spellcheck="false">
         </div>
-        <p class="note">They then press “Find a list” and search for its name or code. Nobody else can find it. They can add, change and check off items, but only you can rename or delete the list.</p>
-      </div>
-      <div class="buttons">
-        <button type="button" id="close-share" class="quiet">Done</button>
-        <button type="button" id="leave-list" class="quiet danger">Leave this list</button>
-      </div>
-    </form>
-
-    <form id="find-form" hidden>
-      <h2>Find a list</h2>
-      <label for="find-text">Name or code of a list that is shared with you</label>
-      <div class="row">
-        <input id="find-text" type="text" maxlength="60" autocomplete="off" autocapitalize="none" spellcheck="false" enterkeyhint="search">
-        <button type="submit" class="primary">Find</button>
-      </div>
-      <ul id="found-lists" aria-label="Lists found"></ul>
-      <p id="found-none" class="note" role="status" hidden></p>
-      <div class="buttons">
-        <button type="button" id="close-find" class="quiet">Done</button>
-      </div>
-    </form>
-
-    <div id="app" hidden>
-      <form id="add-form">
-        <label class="hidden-label" for="new-item">New to-do</label>
-        <input id="new-item" type="text" maxlength="500" placeholder="Add an item" autocomplete="off" enterkeyhint="done">
-        <button type="submit" class="primary">Add</button>
+        <label for="password" id="password-label">Password</label>
+        <input id="password" type="password" maxlength="200" autocomplete="current-password" required>
+        <div id="again-field" hidden>
+          <label for="password-again">Same password again</label>
+          <input id="password-again" type="password" maxlength="200" autocomplete="new-password">
+        </div>
+        <button type="submit" id="sign-in-button" class="primary">Sign in</button>
+        <button type="button" id="switch-form" class="quiet">First time here?</button>
       </form>
 
-      <ul id="open-list" aria-label="To do"></ul>
-      <p id="empty" hidden></p>
-
-      <section id="done-section" hidden>
-        <div class="done-head">
-          <h2>Done</h2>
-          <button type="button" id="uncheck-all" class="quiet">Uncheck all</button>
-          <button type="button" id="clear-done" class="quiet">Clear done</button>
+      <form id="list-form" hidden>
+        <h2 id="list-form-title"></h2>
+        <label for="list-name">Name</label>
+        <input id="list-name" type="text" maxlength="60" autocomplete="off" enterkeyhint="done" required>
+        <fieldset>
+          <legend>When I check something off</legend>
+          <label><input type="radio" name="rule" id="rule-keep" checked> Keep it under Done, as for packing</label>
+          <label><input type="radio" name="rule" id="rule-remove"> Remove it, as for groceries</label>
+        </fieldset>
+        <div class="buttons">
+          <button type="submit" id="save-list" class="primary"></button>
+          <button type="button" id="cancel-list" class="quiet">Cancel</button>
+          <button type="button" id="delete-list" class="quiet danger">Delete list</button>
         </div>
-        <ul id="done-list" aria-label="Done"></ul>
-      </section>
+        <p id="delete-note" class="note">To delete this list, stop sharing it first.</p>
+      </form>
 
-      <footer>
-        <span id="saved" role="status"></span>
-        <button type="button" id="sign-out" class="quiet">Sign out</button>
-      </footer>
+      <form id="share-form" hidden>
+        <h2 id="share-title"></h2>
+        <p id="share-code"></p>
+        <ul id="share-people" aria-label="People on this list"></ul>
+        <div id="share-add">
+          <label for="share-name">Share with</label>
+          <div class="row">
+            <input id="share-name" type="text" maxlength="60" placeholder="Name they sign in with" autocomplete="off" autocapitalize="none" spellcheck="false" enterkeyhint="send">
+            <button type="submit" class="primary">Share</button>
+          </div>
+          <p class="note">They then press “Find a list” and search for its name or code. Nobody else can find it. Everyone on the list can change what is on it and share it with more people. Only its owner can rename or delete it.</p>
+        </div>
+        <div class="buttons">
+          <button type="button" id="close-share" class="quiet">Done</button>
+          <button type="button" id="leave-list" class="quiet danger">Leave this list</button>
+        </div>
+      </form>
+
+      <form id="find-form" hidden>
+        <h2>Find a list</h2>
+        <label for="find-text">Name or code of a list that is shared with you</label>
+        <div class="row">
+          <input id="find-text" type="text" maxlength="60" autocomplete="off" autocapitalize="none" spellcheck="false" enterkeyhint="search">
+          <button type="submit" class="primary">Find</button>
+        </div>
+        <ul id="found-lists" aria-label="Lists found"></ul>
+        <p id="found-none" class="note" role="status" hidden></p>
+        <div class="buttons">
+          <button type="button" id="close-find" class="quiet">Done</button>
+        </div>
+      </form>
+
+      <div id="app" hidden>
+        <form id="add-form">
+          <label class="hidden-label" for="new-item">New to-do</label>
+          <input id="new-item" type="text" maxlength="500" placeholder="Add an item" autocomplete="off" enterkeyhint="done">
+          <button type="submit" class="primary">Add</button>
+        </form>
+
+        <ul id="open-list" aria-label="To do"></ul>
+        <p id="empty" hidden></p>
+
+        <section id="done-section" hidden>
+          <div class="done-head">
+            <h2>Done</h2>
+            <button type="button" id="uncheck-all" class="quiet">Uncheck all</button>
+            <button type="button" id="clear-done" class="quiet">Clear done</button>
+          </div>
+          <ul id="done-list" aria-label="Done"></ul>
+        </section>
+
+        <footer>
+          <span id="saved" role="status"></span>
+          <button type="button" id="sign-out" class="quiet">Sign out</button>
+        </footer>
+      </div>
     </div>
   </main>
 
