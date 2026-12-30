@@ -10,9 +10,14 @@ The number in brackets is the git commit where that version ends. The newest ver
 
 **Added**
 
-- **Import** reads the zip file that Google Takeout makes of your Google Keep notes. Each checklist becomes a list, with its checked items checked off. All other notes go together in a list called **Google Keep notes**. [README.md](README.md#import-a-list) explains how to get the file.
+- **Import** reads the zip file that Google Takeout makes of your Google Keep notes. Each checklist becomes a list, with its checked items checked off. All other notes go together in a list called **Google Keep notes**. [IMPORT_INSTRUCTIONS.md](IMPORT_INSTRUCTIONS.md#from-google-keep) explains how to get the file.
 - Before you create the lists, the page shows which ones you will get. It also counts the pictures and the notes from the trash, which are left out.
 - You can also unpack the zip file and choose some of its `.json` files.
+- [IMPORT_INSTRUCTIONS.md](IMPORT_INSTRUCTIONS.md) has the steps for Microsoft To Do, Google Keep and other text, and what each message on the page means.
+
+**Changed**
+
+- The help on the **Import** page has the steps for Microsoft To Do and Google Keep, each under its own heading.
 
 **Fixed**
 
@@ -66,7 +71,7 @@ The number in brackets is the git commit where that version ends. The newest ver
 **Added**
 
 - **Import**, below **+ New list**, makes a new list from text that you paste or take from a text file. Each line becomes an item. Before you create the list, the page says how many items it will have, and you can still change the text.
-- Items can go inside others, be checked off already, or stand below headings. [README.md](README.md#import-a-list) shows the format, and so does the form itself.
+- Items can go inside others, be checked off already, or stand below headings. [IMPORT_INSTRUCTIONS.md](IMPORT_INSTRUCTIONS.md#from-any-other-text) shows the format, and so does the form itself.
 - Import also reads the text that Microsoft To Do makes with **Email list**. Steps go inside their task, and completed tasks are checked off already.
 - One import can have up to 1,000 items of up to 500 characters each. If something doesn't fit, the page says which line and imports nothing.
 

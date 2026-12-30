@@ -14,7 +14,7 @@ In this order:
 |---|---|---|
 | 1. History screens | Large | See who changed what, bring back deleted items, and undo a single change, including an edited title. The server has recorded every change since version 5. The owner can also delete something for good. |
 | 2. Sharing at any level | Medium | Today only top-level lists can be shared. Share any item with everything inside it, and let each person put it where they like among their own. |
-| 3. Subtitles and due dates | Medium | The database already has room for both. Subtitles are a smaller second line that can be switched on for a list. |
+| 3. Subtitles and due dates | Medium | The database already has room for both. Subtitles are a smaller second line that can be switched on for a list. **Import** could then read due dates too. |
 
 ## Soon
 
@@ -33,14 +33,15 @@ In this order:
 | Reminders | Large | Follows due dates. The server has to send notifications, and iPhones allow them only after the app is [added to the Home Screen](https://webkit.org/blog/13878/web-push-for-web-apps-on-ios-and-ipados/). |
 | Google Calendar events | Large | Follows due dates. |
 | Clip a recipe from a web page | Large | Follows recipes. |
-| Tags, several per item | Medium | Lists inside lists may turn out to be enough. |
+| Tags, several per item | Medium | Lists inside lists may turn out to be enough. Labels from Google Keep would become tags. |
 | Colors | Small | Mostly looks, and could mark whole lists. |
 | Bold, headings and other formatting | Medium | Would help with long notes. So would links that you can tap. |
-| Photos on an item | Large | Needs file uploads, storage and offline handling. |
+| Photos on an item | Large | Needs file uploads, storage and offline handling. **Import** could then bring over the pictures from Google Keep. |
 | Download your own data | Small | The server backup covers this for now. |
 | Choose the list that opens first | Small | Set a home list for when you sign in on a new device. Today the app opens the list at the top. |
 | More offline space | Medium | Browsers give the page about 5 million characters for its copy of your lists. Many long notes could fill that. |
 | Confirm before deleting | Small | Ask "are you sure?" before an item is deleted, so a stray tap doesn't remove it. |
+| Import Microsoft's own export file | Medium | Microsoft has [promised an export](https://office-watch.com/2026/microsoft-to-do-retirement/) before To Do ends on June 30, 2027, but not said in what format. It could bring over all lists at once. Until then, **Email list** does one at a time. |
 
 ## Not planned
 

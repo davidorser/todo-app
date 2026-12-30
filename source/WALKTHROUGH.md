@@ -313,7 +313,7 @@ A mouse can drag any row. A finger needs the handles that **Arrange** shows, bec
 
 **Import** turns text into items. All of it runs in the page, in `app.js`. The server isn't involved: it gets the new items through `sync`, as if you had typed them one by one very quickly.
 
-1. **`readImportFiles`** reads the file you choose and puts its text in the box. `await file.text()` is like `fopen` and `fread` in one call. A page can only read a file that you picked yourself.
+1. **`readImportFiles`** looks at the files you choose. For a text file, `readTextFile` puts its text in the box. Files from Google Keep go [another way](#reading-a-zip-file-from-google-keep). `await file.text()` is like `fopen` and `fread` in one call. A page can only read a file that you picked yourself.
 2. **`readList`** goes through the text and returns an array with one object for each item. It changes nothing, so `importChanged` can run it at every key press to count the items.
 3. **`addImported`** makes the real items when you press **Create list**.
 
