@@ -4,6 +4,34 @@ What changed in each version of the to-do app, newest first. Every change to the
 
 The number in brackets is the git commit where that version ends. The newest version has only a link to its pull request, which shows the commit once it is merged. [DOCKER.md](DOCKER.md#update-it) explains how to update, and how to go back to an older version.
 
+## Version 6: lists inside lists
+
+29 December 2026 ([PR 6](https://github.com/davidorser/todo-app/pull/6))
+
+**Added**
+
+- Any item can hold other items, as deep as you like. The list icon on its row opens it, so that you can add things inside. The button above the title leads one level up.
+- An arrow next to an item with something inside unfolds it in place. Checking off an item folds it shut and leaves what is inside as it was.
+- A third choice for items: no checkbox, only a dot. It suits categories, names and recipe steps.
+- The gear icon on each row opens the item's settings: what checking it off does, what new items inside it start with, and what it is inside.
+- With a mouse, drag any row to another place. This also works between the lists on the left and the open list, and into the middle of another row to put it inside. On a touch screen, press **Arrange** first to get a handle on each row. The handles also work with the up and down keys. Moving something to another list can be undone.
+- If moving something means that more people can see it, the settings name them before you save. After dragging, the Undo bar does.
+- [QUICKSTART.md](QUICKSTART.md), with `todo-copy.sh` to make a test copy with your own lists, and `todo-update.sh` to back up and update the live app.
+
+**Changed**
+
+- Tapping the title above an open list edits it, as it does on the rows. **Edit list** is now called **Settings**.
+- Checking off an item that goes away when checked asks first if there are unfinished items inside.
+- A list's rule for checked items is now two settings. If you change what new items start with, the items that still have the old setting change too. Lists inside it keep theirs.
+
+**Fixed**
+
+- If you checked something off, quickly deleted its list and pressed Undo, the check mark could get lost.
+
+**Before you update**
+
+- Nothing to prepare. The database layout is the same as in version 5.
+
 ## Version 5: one structure for everything
 
 29 December 2026 ([PR 4](https://github.com/davidorser/todo-app/pull/4))
