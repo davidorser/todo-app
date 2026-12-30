@@ -1,5 +1,6 @@
 <!DOCTYPE html>
 <html lang="en">
+
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -14,6 +15,7 @@
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
   <link rel="stylesheet" href="style.css">
 </head>
+
 <body>
   <main>
     <!-- On a wide screen this is a column on the left. On a phone it is a screen
@@ -41,12 +43,16 @@
       </header>
 
       <p id="problem" role="alert" hidden></p>
-      <noscript><p>This app needs JavaScript. Please turn it on in your browser settings.</p></noscript>
+      <noscript>
+        <p>This app needs JavaScript. Please turn it on in your browser settings.</p>
+      </noscript>
 
       <form id="sign-in" hidden>
-        <p id="insecure" hidden>This page is not using https, so your password could be read on the way to the server.</p>
+        <p id="insecure" hidden>This page is not using https, so your password could be read on the way to the server.
+        </p>
         <label for="name">Name</label>
-        <input id="name" type="text" maxlength="60" autocomplete="username" autocapitalize="none" spellcheck="false" required>
+        <input id="name" type="text" maxlength="60" autocomplete="username" autocapitalize="none" spellcheck="false"
+          required>
         <div id="code-field" hidden>
           <label for="code" id="code-label"></label>
           <input id="code" type="text" maxlength="200" autocomplete="off" autocapitalize="none" spellcheck="false">
@@ -73,19 +79,19 @@
         <select id="place"></select>
         <p id="place-note" class="note" role="status"></p>
         <div id="when-done-field">
-          <label for="when-done">When checked off:</label>
+          <label for="when-done">When this item is checked off:</label>
           <select id="when-done">
-            <option value="done">Keep (packing, recipes, etc.)</option>
-            <option value="delete">Delete (Groceries, To-Do Lists, etc.)</option>
-            <option value="none">No Checkbox (Names, steps, lists, etc.)</option>
+            <option value="done">Keep Them (packing, recipes, etc.)</option>
+            <option value="delete">Delete Them (Groceries, To-Do Lists, etc.)</option>
+            <option value="none">No Checkbox At All(Names, steps, lists, etc.)</option>
           </select>
         </div>
         <div id="new-items-field">
-          <label for="new-items">New items inside it, when checked off:</label>
+          <label for="new-items">When new items inside this item are checked off:</label>
           <select id="new-items">
-            <option value="done">Keep (packing, recipes, etc.)</option>
-            <option value="delete">Delete (Groceries, To-Do Lists, etc.)</option>
-            <option value="none">No Checkbox (Names, steps, lists, etc.)</option>
+            <option value="done">Keep Them (packing, recipes, etc.)</option>
+            <option value="delete">Delete Them (Groceries, To-Do Lists, etc.)</option>
+            <option value="none">No Checkbox At All(Names, steps, lists, etc.)</option>
           </select>
         </div>
         <div class="buttons">
@@ -119,7 +125,8 @@ Tent
             <li>## makes a heading with no checkbox. The lines below it go inside, up to the next heading.</li>
             <li>[x] is already checked off, and [ ] always gets a checkbox.</li>
             <li>A dash or star before an item is left out.</li>
-            <li>From Microsoft To Do, choose “Email list” in the menu of a list, then copy all the text to here. Steps go inside their task, and notes stay with it.</li>
+            <li>From Microsoft To Do, choose “Email list” in the menu of a list, then copy all the text to here. Steps
+              go inside their task, and notes stay with it.</li>
           </ul>
         </details>
         <label for="import-name">Name</label>
@@ -143,10 +150,13 @@ Tent
         <div id="share-add">
           <label for="share-name">Share with</label>
           <div class="row">
-            <input id="share-name" type="text" maxlength="60" placeholder="Name they sign in with" autocomplete="off" autocapitalize="none" spellcheck="false" enterkeyhint="send">
+            <input id="share-name" type="text" maxlength="60" placeholder="Name they sign in with" autocomplete="off"
+              autocapitalize="none" spellcheck="false" enterkeyhint="send">
             <button type="submit" class="primary">Share</button>
           </div>
-          <p class="note">They then press “Find a list” and search for its name or code. Nobody else can find it. Everyone on the list can change what is on it and share it with more people. Only its owner can rename or delete it.</p>
+          <p class="note">They then press “Find a list” and search for its name or code. Nobody else can find it.
+            Everyone on the list can change what is on it and share it with more people. Only its owner can rename or
+            delete it.</p>
         </div>
         <div class="buttons">
           <button type="button" id="close-share" class="quiet">Done</button>
@@ -158,7 +168,8 @@ Tent
         <h2>Find a list</h2>
         <label for="find-text">Name or code of a list that is shared with you</label>
         <div class="row">
-          <input id="find-text" type="text" maxlength="60" autocomplete="off" autocapitalize="none" spellcheck="false" enterkeyhint="search">
+          <input id="find-text" type="text" maxlength="60" autocomplete="off" autocapitalize="none" spellcheck="false"
+            enterkeyhint="search">
           <button type="submit" class="primary">Find</button>
         </div>
         <ul id="found-lists" aria-label="Lists found"></ul>
@@ -177,7 +188,8 @@ Tent
         <!-- tabindex="-1" lets the script put the focus here, see readyToAdd. -->
         <form id="add-form" tabindex="-1" aria-label="Add an item">
           <label class="hidden-label" for="new-item">New to-do</label>
-          <input id="new-item" type="text" maxlength="500" placeholder="Add an item" autocomplete="off" enterkeyhint="done">
+          <input id="new-item" type="text" maxlength="500" placeholder="Add an item" autocomplete="off"
+            enterkeyhint="done">
           <button type="submit" class="primary">Add</button>
         </form>
 
@@ -208,4 +220,5 @@ Tent
 
   <script src="app.js"></script>
 </body>
+
 </html>
