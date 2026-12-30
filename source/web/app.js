@@ -1300,6 +1300,9 @@ function setNewItems(item, setting) {
 //   lines    one object for each item, see below
 //   problem  why it can't be imported, or ''
 function readList(text) {
+  if (/^\s*[\u2b1c\u25ef\u2705\u2714]/m.test(text)) { // m: ^ fits at every line's start
+    return readMicrosoftList(text);
+  }
   let title = '';
   const lines = [];
   // The lines that the next one could be inside, as positions in `lines`. This
@@ -1312,7 +1315,7 @@ function readList(text) {
       continue; // an empty line, or only dashes
     }
     if (line.title.length > MAX_TITLE) {
-      return { title, lines, problem: 'Line ' + (i + 1) + ' is too long. An item can have ' + MAX_TITLE + ' characters.' };
+      return { title, lines, problem: tooLong(i) };
     }
     if (line.depth === 1 && !title && lines.length === 0) {
       title = line.title;
@@ -1329,11 +1332,118 @@ function readList(text) {
     above.push(lines.length);
     lines.push(line);
   }
-  let problem = '';
-  if (lines.length > MAX_IMPORT) {
-    problem = 'That is ' + lines.length + ' items, and one list can take ' + MAX_IMPORT + '. Split it into smaller ones.';
+  return { title, lines, problem: tooMany(lines) };
+}
+
+function tooMany(lines) {
+  return lines.length > MAX_IMPORT
+    ? 'That is ' + lines.length + ' items, and one list can take ' + MAX_IMPORT + '. Split it into smaller ones.'
+    : '';
+}
+
+// Reads the text that Microsoft To Do makes with "Email list". It returns the same
+// as readList. Every task starts with an empty square or a check mark, and its steps
+// are the same but further to the right:
+//
+//	Drinks
+//
+//	[] Huapala
+//	        [] Add ice
+//	        Notes: 1 oz gin
+//	Lemon twist
+//
+//	Completed
+//	[x] Cider
+//
+// Only the first line of a note is moved to the right. So a line without a mark
+// belongs to whatever came before it: a note, or a step of several lines.
+function readMicrosoftList(text) {
+  let title = '';
+  const lines = [];
+  let task = -1; // the position in `lines` of the last task
+  let inStep = false; // the last mark was a step's, and no note has started since
+  let completed = false; // the heading for the completed tasks has been found
+  const rows = text.split('\n');
+  for (let i = 0; i < rows.length; i++) {
+    const words = rows[i].trim();
+    // Some of the marks are followed by \ufe0f, which asks for the colored picture.
+    const mark = words.match(/^([\u2b1c\u25ef\u2705\u2714])\ufe0f?\s*/);
+    if (mark) {
+      const line = {
+        title: withoutBullet(words.slice(mark[0].length)),
+        parent: -1,
+        dot: false,
+        box: '\u2705\u2714'.includes(mark[1]) ? '[x]' : '',
+      };
+      if (!line.title) {
+        continue;
+      }
+      if (line.title.length > MAX_TITLE) {
+        return { title, lines, problem: tooLong(i) };
+      }
+      inStep = task !== -1 && /^\s/.test(rows[i]);
+      if (inStep) {
+        line.parent = task;
+      } else {
+        task = lines.length;
+      }
+      lines.push(line);
+    } else if (task === -1) {
+      title = title || words; // the first line that isn't empty
+    } else if (!completed && isCompletedHeading(rows, i)) {
+      completed = true;
+    } else {
+      const isNote = /^\s+Notes:/.test(rows[i]);
+      inStep = inStep && !isNote;
+      const line = withoutBullet(isNote ? words.slice('Notes:'.length).trim() : words);
+      for (const piece of cutUp(line)) {
+        lines.push({ title: piece, parent: task, dot: !inStep, box: '' });
+      }
+    }
   }
-  return { title, lines, problem };
+  if (title.length > MAX_TITLE) {
+    title = '';
+  }
+  return { title, lines, problem: tooMany(lines) };
+}
+
+// Whether this is the word "Completed", in any language: a line by itself between an
+// empty one and the first task that is done.
+function isCompletedHeading(rows, i) {
+  return rows[i - 1].trim() === '' && /^\u2705/.test(rows[i + 1] || '');
+}
+
+// Cuts a text into pieces that are short enough for a title, after a sentence if
+// possible. An empty text gives no pieces.
+function cutUp(text) {
+  const pieces = [];
+  while (text.length > MAX_TITLE) {
+    const start = text.slice(0, MAX_TITLE);
+    let cut = start.lastIndexOf('. ') + 1; // lastIndexOf gives -1 if there is none
+    if (cut === 0) {
+      cut = start.lastIndexOf(' ');
+    }
+    if (cut <= 0) {
+      cut = MAX_TITLE;
+    }
+    pieces.push(text.slice(0, cut));
+    text = text.slice(cut).trim();
+  }
+  if (text) {
+    pieces.push(text);
+  }
+  return pieces;
+}
+
+function tooLong(row) {
+  return 'Line ' + (row + 1) + ' is too long. An item can have ' + MAX_TITLE + ' characters.';
+}
+
+// Takes off a dash, star or round bullet (\u2022) at the start. A line of nothing but
+// dashes and the like becomes ''. \u0085 is a rare line break that only the server
+// counts as a space, and it refuses a title of only spaces.
+function withoutBullet(text) {
+  return /^[-*+=_#\u2022\u0085\s]*$/.test(text) ? '' : text.replace(/^[-*+\u2022]\s+/, '');
 }
 
 // Reads one line of the text. The patterns between slashes are regular expressions.
@@ -1344,30 +1454,26 @@ function readLine(row) {
     title: row.trim(), // without the spaces around it
     depth: 0, // how far to the right it is
     parent: -1, // the position in `lines` of the line it is inside, or -1
-    heading: false,
+    dot: false, // it gets no checkbox, whatever the others get
     box: '', // '[ ]', '[x]' or '' for neither
   };
   const hashes = line.title.match(/^(#{1,6})\s+/);
   if (hashes) {
     // hashes[0] is all that fits the pattern, and hashes[1] the part in brackets.
     line.title = line.title.slice(hashes[0].length);
-    line.heading = true;
+    line.dot = true;
     line.depth = hashes[1].length;
   } else {
     // At least 10, so that it is further to the right than any heading.
     line.depth = 10 + row.replaceAll('\t', '    ').search(/\S/); // the first non-space
-    line.title = line.title.replace(/^[-*+\u2022]\s+/, ''); // \u2022 is a round bullet
+    line.title = withoutBullet(line.title);
     const box = line.title.match(/^\[([ xX]?)\](\s+|$)/);
     if (box) {
       line.title = line.title.slice(box[0].length);
       line.box = box[1].toLowerCase() === 'x' ? '[x]' : '[ ]';
     }
   }
-  // Nothing but dashes and the like. \u0085 is a rare line break that only the server
-  // counts as a space, and it refuses a title of only spaces.
-  if (/^[-*+=_#\u2022\u0085\s]*$/.test(line.title)) {
-    line.title = '';
-  }
+  line.title = withoutBullet(line.title); // "- [ ] -" is nothing either
   return line;
 }
 
@@ -1454,7 +1560,7 @@ function addImported(name, setting, lines) {
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
     let whenDone = setting;
-    if (line.heading) {
+    if (line.dot) {
       whenDone = 'none';
     } else if (line.box && setting === 'none') {
       whenDone = 'done';
@@ -1466,7 +1572,7 @@ function addImported(name, setting, lines) {
       title: line.title,
       whenDone: whenDone,
       doneAt: line.box === '[x]' ? Date.now() : 0,
-      newItems: line.heading ? setting : settingBelow(setting),
+      newItems: line.dot ? setting : settingBelow(setting),
       created: Date.now(),
     });
     ids.push(item.id);

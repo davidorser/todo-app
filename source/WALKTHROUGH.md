@@ -300,6 +300,8 @@ JavaScript has no separate stack type. Any array can do it, with `push` and `pop
 
 Headings use the same code. `##` gets depth 2 and `###` gets 3, while ordinary lines start at 10. So a line is always inside the heading above it, and a new heading ends the one before.
 
+**Lists from Microsoft To Do** look different, so `readList` hands them to `readMicrosoftList`. It needs no stack, because a task has only one level of steps: it remembers the last task, and everything up to the next one goes in there. This is a small state machine. `task` and `inStep` say where in the text it is, and each line can change them.
+
 **Regular expressions** are patterns for text, written between slashes. In C you would compare one character after another. `readLine` uses this one to find a heading:
 
 ```js

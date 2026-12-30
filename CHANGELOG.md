@@ -12,6 +12,7 @@ The number in brackets is the git commit where that version ends. The newest ver
 
 - **Import**, below **+ New list**, makes a new list from text that you paste or take from a text file. Each line becomes an item. Before you create the list, the page says how many items it will have, and you can still change the text.
 - Items can go inside others, be checked off already, or stand below headings. [README.md](README.md#import-a-list) shows the format, and so does the form itself.
+- Import also reads the text that Microsoft To Do makes with **Email list**. Steps go inside their task, each line of a note becomes an item without a checkbox in there, and completed tasks are checked off already.
 - One import can have up to 1,000 items of up to 500 characters each. If something doesn't fit, the page says which line and imports nothing.
 
 **Before you update**
