@@ -19,12 +19,11 @@ Nothing changes in the app you import from. If an import isn't what you wanted, 
 
    ![The menu of a list in Microsoft To Do for Windows, with the "..." button and "Email list" marked](images/microsoft-todo-email-list.png)
 
-3. In the email with your list, click in the text. Select all of it with Ctrl+A and copy it with Ctrl+C.
-4. In this app, press **Import** and paste the text into the big box. The name of the list fills itself in.
+3. Most list imports will be big enough you'll be prompted to load the list into the cut-n-paste buffer. For small imports, in the email, click in the text area, Select all Ctrl+A, and copy it with Ctrl+C.
+4. In this ToDo app, press **Import** and paste the text into the big box. The name of the list fills itself in.
 5. Check the line below the box, such as "This makes 88 items, 21 with a note."
-6. Choose what happens [when items are checked off](#when-checked-off), and press **Create list**.
-
-Do the same for each list.
+6. Choose what happens [when items are checked off](#when-checked-off).
+7. Press **Create list**.
 
 **What it becomes**
 
