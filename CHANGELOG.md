@@ -6,7 +6,7 @@ The number in brackets is the git commit where that version ends. The newest ver
 
 ## Version 4: a better way to switch lists
 
-28 December 2026 (not merged yet, on the `list-switcher` branch)
+28 December 2026 ([PR 3](https://github.com/davidorser/todo-app/pull/3))
 
 **Changed**
 
