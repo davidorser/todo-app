@@ -67,6 +67,8 @@
           <label for="item-name">Name</label>
           <input id="item-name" type="text" maxlength="500" autocomplete="off" enterkeyhint="done">
         </div>
+        <label for="item-note">Note</label>
+        <textarea id="item-note" rows="3" maxlength="10000" autocapitalize="sentences"></textarea>
         <label for="place">Inside</label>
         <select id="place"></select>
         <p id="place-note" class="note" role="status"></p>
@@ -117,7 +119,7 @@ Tent
             <li>## makes a heading with no checkbox. The lines below it go inside, up to the next heading.</li>
             <li>[x] is already checked off, and [ ] always gets a checkbox.</li>
             <li>A dash or star before an item is left out.</li>
-            <li>From Microsoft To Do, choose “Email list” in the menu of a list, then copy all the text to here. Steps and notes go inside their task.</li>
+            <li>From Microsoft To Do, choose “Email list” in the menu of a list, then copy all the text to here. Steps go inside their task, and notes stay with it.</li>
           </ul>
         </details>
         <label for="import-name">Name</label>
@@ -167,7 +169,13 @@ Tent
       </form>
 
       <div id="app" hidden>
-        <form id="add-form">
+        <div id="note-section" hidden>
+          <p id="note-text"></p>
+          <button type="button" id="edit-note" class="quiet">Edit note</button>
+        </div>
+
+        <!-- tabindex="-1" lets the script put the focus here, see readyToAdd. -->
+        <form id="add-form" tabindex="-1" aria-label="Add an item">
           <label class="hidden-label" for="new-item">New to-do</label>
           <input id="new-item" type="text" maxlength="500" placeholder="Add an item" autocomplete="off" enterkeyhint="done">
           <button type="submit" class="primary">Add</button>

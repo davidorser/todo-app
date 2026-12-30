@@ -4,7 +4,7 @@
 // The server's copy is used when it answers, so updating the app only means
 // replacing the program on the server.
 const PREFIX = 'todo:' + self.registration.scope + ':';
-const CACHE = PREFIX + 'v11';
+const CACHE = PREFIX + 'v12';
 const WAIT_MS = 3000;
 const FILES = [
   './',
@@ -13,6 +13,7 @@ const FILES = [
   'manifest.json',
   'icons/gear.svg',
   'icons/list.svg',
+  'icons/note.svg',
   'icons/icon-192.png',
   'icons/icon-512.png',
   'icons/apple-touch-icon.png',

@@ -4,6 +4,26 @@ What changed in each version of the to-do app, newest first. Every change to the
 
 The number in brackets is the git commit where that version ends. The newest version has only a link to its pull request, which shows the commit once it is merged. [DOCKER.md](DOCKER.md#update-it) explains how to update, and how to go back to an older version.
 
+## Version 9: notes
+
+30 December 2026 ([PR 12](https://github.com/davidorser/todo-app/pull/12))
+
+**Added**
+
+- Every item and list can have a note of up to 10,000 characters, for longer text such as cooking steps. Write it in the item's **Settings**. It shows when you open the item, with its line breaks.
+- An item with a note has a page icon on its row, in place of the list icon. Both open the item.
+- Two people can change the same note at once. If they change different lines, both changes stay. If they change the same line, both versions stay, one below the other.
+
+**Changed**
+
+- After you open an item, one press of Tab goes to the **Add** box. The cursor no longer jumps there by itself when you save an item's settings or make a new list.
+- The list icon is lighter on items with nothing inside. It still opens them, so that you can add things.
+- **Import** keeps the notes from Microsoft To Do as notes, exactly as they were written.
+
+**Before you update**
+
+- Nothing to prepare. The database layout is the same as in version 5. Reload pages that are still open to see notes.
+
 ## Version 8: import a list from text
 
 30 December 2026 ([PR 10](https://github.com/davidorser/todo-app/pull/10))
@@ -12,7 +32,7 @@ The number in brackets is the git commit where that version ends. The newest ver
 
 - **Import**, below **+ New list**, makes a new list from text that you paste or take from a text file. Each line becomes an item. Before you create the list, the page says how many items it will have, and you can still change the text.
 - Items can go inside others, be checked off already, or stand below headings. [README.md](README.md#import-a-list) shows the format, and so does the form itself.
-- Import also reads the text that Microsoft To Do makes with **Email list**. Steps go inside their task, each line of a note becomes an item without a checkbox in there, and completed tasks are checked off already.
+- Import also reads the text that Microsoft To Do makes with **Email list**. Steps go inside their task, and completed tasks are checked off already.
 - One import can have up to 1,000 items of up to 500 characters each. If something doesn't fit, the page says which line and imports nothing.
 
 **Before you update**

@@ -245,7 +245,8 @@ func saveItem(tx *sql.Tx, userID int64, change json.RawMessage) (bool, error) {
 }
 
 // withChange returns a copy of an item with the fields that the change names.
-// Unmarshal leaves fields that aren't in the JSON alone, so the rest stays.
+// Unmarshal leaves fields that aren't in the JSON alone, so the rest stays. A change
+// to a note can come as a noteEdit instead of the whole text.
 func withChange(before item, change json.RawMessage) (item, error) {
 	after := before // copies the struct, as in C
 	// But a slice in it is only a pointer to the data, which both copies would
@@ -257,6 +258,18 @@ func withChange(before item, change json.RawMessage) (item, error) {
 	}
 	if after.Extra == nil {
 		after.Extra = before.Extra
+	}
+	var sent struct {
+		NoteEdit *noteEdit `json:"noteEdit"` // nil if there is none
+	}
+	if err := json.Unmarshal(change, &sent); err != nil {
+		return after, err
+	}
+	if sent.NoteEdit != nil {
+		if !sent.NoteEdit.isValid() {
+			return after, errBadEdit
+		}
+		after.Note = sent.NoteEdit.applyTo(before.Note)
 	}
 	after.Owner, after.Code, after.People = before.Owner, before.Code, before.People
 	return after, nil
@@ -373,6 +386,15 @@ func recordAndWrite(tx *sql.Tx, userID int64, before, after item, isNew bool) er
 	}
 	if isNew {
 		old = map[string]json.RawMessage{} // there was nothing before
+	} else if before.Note != after.Note {
+		// Of a long note, keep only the lines that changed.
+		edit := editBetween(before.Note, after.Note)
+		if old["note"], err = json.Marshal(noteLines{edit.At, edit.Old}); err != nil {
+			return err
+		}
+		if now["note"], err = json.Marshal(noteLines{edit.At, edit.New}); err != nil {
+			return err
+		}
 	}
 	number, err := record(tx, userID, after.ID, old, now)
 	if err != nil {

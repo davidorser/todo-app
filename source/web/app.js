@@ -17,7 +17,9 @@ const CHECK_STREAM_MS = 3000;
 const SYNC_DELAY_MS = 300;
 const ASK_LIMIT_MS = 20000; // give up on a request after this
 const MAX_CHANGES = 200; // the most the server takes at once
+const MAX_SEND = 700000; // the same in characters, see maxBody in server.go
 const MAX_TITLE = 500; // the longest title the server takes, see items.go
+const MAX_NOTE = 10000; // the longest note, also in index.html
 const MAX_IMPORT = 1000; // the most items in one imported list
 const MAX_IMPORT_DEPTH = 40; // a little less than maxDepth in items.go
 
@@ -202,6 +204,8 @@ function blankItem(id, owner) {
     code: '', // the server makes one when the item is first shared
     people: [], // the others it is shared with, as { name, addedBy }
     unsent: {}, // the fields that the server doesn't have yet
+    // `noteBefore` is here too while a changed note is in there. It is the note that
+    // the change started from.
   };
 }
 
@@ -234,6 +238,9 @@ function topOf(parent) {
 // Every change to an item goes through here, so that the server hears about it.
 // Object.assign copies the fields of the second object into the first.
 function change(item, fields) {
+  if ('note' in fields && !('note' in item.unsent)) {
+    item.noteBefore = item.note; // the server gets only the difference, see withNoteEdit
+  }
   Object.assign(item, fields);
   Object.assign(item.unsent, fields);
 }
@@ -442,7 +449,7 @@ async function sync() {
     page: PAGE_VERSION,
     user: user,
     since: state.rev,
-    changes: sent,
+    changes: sent.map(withNoteEdit),
   });
 
   // The app kept running during that await, so things may have changed.
@@ -523,11 +530,51 @@ function hearSignal(event) {
 // request. An item can't arrive before the one it is inside, so outer ones go first.
 function unsentChanges() {
   const byId = itemsById();
-  return state.items
+  const all = state.items
     .filter(isUnsent)
     .sort((a, b) => depthOf(a, byId) - depthOf(b, byId))
     .slice(0, MAX_CHANGES)
     .map((item) => ({ id: item.id, ...item.unsent }));
+  // Long notes can make that too much. What is left goes with the next request.
+  let size = 0;
+  let count = 0;
+  while (count < all.length && (count === 0 || size < MAX_SEND)) {
+    size += JSON.stringify(all[count]).length;
+    count++;
+  }
+  return all.slice(0, count);
+}
+
+// Puts only the changed lines of a note in a change, so that the server can keep what
+// others changed in it meanwhile. An item that is new to the server has 'created' in
+// its change, and sends the whole note, because there is nothing to compare it with.
+function withNoteEdit(fields) {
+  const before = findItem(fields.id).noteBefore;
+  if (!('note' in fields) || 'created' in fields || before === undefined) {
+    return fields;
+  }
+  const { note, ...others } = fields; // `others` gets all fields but the note
+  return before === note ? others : { ...others, noteEdit: noteEdit(before, note) };
+}
+
+// Finds the lines that differ between two texts. It skips those that are equal at the
+// start and at the end, but takes one more on each side, so that the server can find
+// the place. The '\n' at both ends stands for the start and the end of the note.
+// editBetween in notes.go does the same in Go.
+function noteEdit(before, after) {
+  const old = ['\n', ...before.split('\n'), '\n'];
+  const now = ['\n', ...after.split('\n'), '\n'];
+  let start = 0;
+  while (start + 2 < Math.min(old.length, now.length) && old[start + 1] === now[start + 1]) {
+    start++;
+  }
+  let oldEnd = old.length - 1;
+  let newEnd = now.length - 1;
+  while (Math.min(oldEnd, newEnd) - 1 > start && old[oldEnd - 1] === now[newEnd - 1]) {
+    oldEnd--;
+    newEnd--;
+  }
+  return { at: start, old: old.slice(start, oldEnd + 1), new: now.slice(start, newEnd + 1) };
 }
 
 // A Map finds an item by its id at once, where findItem has to search them all.
@@ -560,6 +607,13 @@ function mergeReply(reply, sent) {
     for (const name in fields) { // visits the names of the fields
       if (item && item.unsent[name] === fields[name]) {
         delete item.unsent[name];
+      }
+    }
+    if (item && 'note' in fields) {
+      if ('note' in item.unsent) {
+        item.noteBefore = fields.note; // it changed again since
+      } else {
+        delete item.noteBefore;
       }
     }
   }
@@ -602,7 +656,7 @@ function sendAllAgain() {
       continue;
     }
     // This takes the fields named on the left out of a copy, and leaves the rest.
-    const { id, owner, code, people, unsent, deleted, ...fields } = item;
+    const { id, owner, code, people, unsent, noteBefore, deleted, ...fields } = item;
     item.unsent = { ...fields, ...unsent };
   }
 }
@@ -677,6 +731,10 @@ function render() {
   $('go-up').textContent = '\u2039 ' + (above ? above.title : 'All lists');
   $('go-up').classList.toggle('to-lists', !above); // see style.css
 
+  $('note-section').hidden = !open || !open.note;
+  $('note-text').textContent = open ? open.note : '';
+  $('edit-note').hidden = !open || !mayEdit(open);
+
   // A form covers the rows, so there is no need to draw them then.
   const inside = (panel === '' && open && tree.get(open.id)) || [];
   const doneCount = inside.filter(isDone).length;
@@ -687,7 +745,8 @@ function render() {
 
   $('done-section').hidden = doneCount === 0;
   $('count').textContent = inside.length > 0 ? describeInside(open.id, tree) : '';
-  $('empty').hidden = inside.length > doneCount;
+  // An item with only a note, such as a recipe, isn't empty.
+  $('empty').hidden = inside.length > doneCount || (inside.length === 0 && Boolean(open && open.note));
   $('empty').textContent = doneCount > 0
     ? 'All done.'
     : 'Nothing here yet. Type something above and press Add.';
@@ -963,7 +1022,14 @@ function makeRow(item, depth, tree) {
     if (mayEdit(item)) {
       row.append(makeIcon('settings', 'Settings', item, () => openEditForm(item.id)));
     }
-    row.append(makeIcon('open', 'Open', item, () => showItem(item.id)));
+    if (item.note) {
+      row.append(makeIcon('open-note', 'Open, has a note', item, () => showItem(item.id)));
+    } else if (hasInside) {
+      row.append(makeIcon('open', 'Open', item, () => showItem(item.id)));
+    } else {
+      // Two classes. The second one makes the icon lighter.
+      row.append(makeIcon('open nothing-inside', 'Open, to add items inside', item, () => showItem(item.id)));
+    }
     if (mayDelete(item)) {
       row.append(makeIcon('remove', 'Delete', item, () => deleteItem(item.id)));
     }
@@ -1116,9 +1182,15 @@ function showItem(id) {
   saveState();
   render();
   window.scrollTo(0, 0);
-  // Focusing something that isn't on the screen does nothing.
-  focusCurrentList();
-  $('go-up').focus({ preventScroll: true });
+  scrollToCurrentList();
+  readyToAdd();
+}
+
+// Puts the keyboard focus on the form around the Add box, but not in the box. So the
+// next Tab goes into the box, and no keyboard pops up on a phone. Focusing something
+// that isn't on the screen does nothing.
+function readyToAdd() {
+  $('add-form').focus({ preventScroll: true });
 }
 
 // Opens what the open item is inside. For a list, that is the screen with all
@@ -1167,6 +1239,8 @@ function openEditForm(id) {
   $('name-field').hidden = Boolean(item); // an item's title is edited at the top
   $('item-name').required = !item;
   $('item-name').value = '';
+  $('item-note').value = item ? item.note : '';
+  $('item-note').defaultValue = $('item-note').value; // see readNote
   $('when-done').value = item ? item.whenDone : 'none';
   $('new-items').value = item ? item.newItems : 'done';
   // To-dos with nothing inside have no use for the rule for new items.
@@ -1181,6 +1255,24 @@ function openEditForm(id) {
     focusTitle(id);
   } else {
     $('item-name').focus();
+  }
+}
+
+// Opens the settings with the cursor in the note.
+function editNote() {
+  openEditForm(state.current);
+  const box = $('item-note');
+  box.focus();
+  box.setSelectionRange(box.value.length, box.value.length); // at the end
+}
+
+// Adds the note in the form to `fields`, if it was changed. defaultValue is what
+// openEditForm put in the box. Someone else may have changed the note since then, and
+// saving only other settings must not put the old one back.
+function readNote(fields) {
+  const box = $('item-note');
+  if (box.value !== box.defaultValue) {
+    fields.note = box.value.trim();
   }
 }
 
@@ -1249,6 +1341,9 @@ function saveEditForm() {
       return;
     }
     const added = newItem(place.id, title, 'none', $('new-items').value);
+    const fields = {};
+    readNote(fields);
+    change(added, fields);
     state.items.push(added);
     state.current = added.id;
   }
@@ -1256,11 +1351,12 @@ function saveEditForm() {
   panel = '';
   dataChanged();
   scrollToCurrentList();
-  $('new-item').focus();
+  readyToAdd();
 }
 
 function saveSettings(item, place) {
   const fields = { whenDone: $('when-done').value };
+  readNote(fields);
   const moves = place && place.id !== item.parent && mayMove(item, place);
   if (moves) {
     Object.assign(fields, fieldsForMove(item, place.id, topOf(place.id)));
@@ -1275,7 +1371,12 @@ function saveSettings(item, place) {
   }
   const viewers = moves ? newViewers(item, place) : [];
   const step = undoStep(item, fields);
+  const oldNote = $('item-note').defaultValue;
+  const noteIsNewer = item.note !== oldNote;
   change(item, fields);
+  if ('note' in fields && noteIsNewer) {
+    item.noteBefore = oldNote; // what we changed is the note from before that
+  }
   if (moves) {
     offerMoveUndo(item, step, viewers);
   }
@@ -1356,7 +1457,8 @@ function tooMany(lines) {
 //	[x] Cider
 //
 // Only the first line of a note is moved to the right. So a line without a mark
-// belongs to whatever came before it: a note, or a step of several lines.
+// belongs to whatever came before it: a note, or a step of several lines. Those lines
+// become steps of their own.
 function readMicrosoftList(text) {
   let title = '';
   const lines = [];
@@ -1371,6 +1473,7 @@ function readMicrosoftList(text) {
     if (mark) {
       const line = {
         title: withoutBullet(words.slice(mark[0].length)),
+        note: '',
         parent: -1,
         dot: false,
         box: '\u2705\u2714'.includes(mark[1]) ? '[x]' : '',
@@ -1392,13 +1495,22 @@ function readMicrosoftList(text) {
       title = title || words; // the first line that isn't empty
     } else if (!completed && isCompletedHeading(rows, i)) {
       completed = true;
-    } else {
-      const isNote = /^\s+Notes:/.test(rows[i]);
-      inStep = inStep && !isNote;
-      const line = withoutBullet(isNote ? words.slice('Notes:'.length).trim() : words);
-      for (const piece of cutUp(line)) {
-        lines.push({ title: piece, parent: task, dot: !inStep, box: '' });
+    } else if (inStep && !/^\s+Notes:/.test(rows[i])) {
+      if (words.length > MAX_TITLE) {
+        return { title, lines, problem: tooLong(i) };
       }
+      if (withoutBullet(words)) {
+        lines.push({ title: withoutBullet(words), note: '', parent: task, dot: false, box: '' });
+      }
+    } else {
+      inStep = false;
+      lines[task].note += rows[i].replace(/^\s+Notes:\s*/, '') + '\n';
+    }
+  }
+  for (const line of lines) {
+    line.note = line.note.trim(); // without the empty lines around it
+    if (line.note.length > MAX_NOTE) {
+      return { title, lines, problem: 'The note of ' + line.title + ' is too long. A note can have ' + MAX_NOTE + ' characters.' };
     }
   }
   if (title.length > MAX_TITLE) {
@@ -1411,28 +1523,6 @@ function readMicrosoftList(text) {
 // empty one and the first task that is done.
 function isCompletedHeading(rows, i) {
   return rows[i - 1].trim() === '' && /^\u2705/.test(rows[i + 1] || '');
-}
-
-// Cuts a text into pieces that are short enough for a title, after a sentence if
-// possible. An empty text gives no pieces.
-function cutUp(text) {
-  const pieces = [];
-  while (text.length > MAX_TITLE) {
-    const start = text.slice(0, MAX_TITLE);
-    let cut = start.lastIndexOf('. ') + 1; // lastIndexOf gives -1 if there is none
-    if (cut === 0) {
-      cut = start.lastIndexOf(' ');
-    }
-    if (cut <= 0) {
-      cut = MAX_TITLE;
-    }
-    pieces.push(text.slice(0, cut));
-    text = text.slice(cut).trim();
-  }
-  if (text) {
-    pieces.push(text);
-  }
-  return pieces;
 }
 
 function tooLong(row) {
@@ -1452,6 +1542,7 @@ function withoutBullet(text) {
 function readLine(row) {
   const line = {
     title: row.trim(), // without the spaces around it
+    note: '', // only readMicrosoftList finds any
     depth: 0, // how far to the right it is
     parent: -1, // the position in `lines` of the line it is inside, or -1
     dot: false, // it gets no checkbox, whatever the others get
@@ -1499,11 +1590,10 @@ function importChanged() {
     $('import-name').value = name;
     importName = name;
   }
-  let note = list.lines.length === 1 ? 'This makes 1 item.' : 'This makes ' + list.lines.length + ' items.';
-  if (!text) {
-    note = '';
-  }
-  $('import-note').textContent = list.problem || note;
+  const notes = list.lines.filter((line) => line.note).length;
+  const note = 'This makes ' + list.lines.length + (list.lines.length === 1 ? ' item' : ' items') +
+    (notes > 0 ? ', ' + notes + ' with a note.' : '.');
+  $('import-note').textContent = list.problem || (text ? note : '');
 }
 
 // Puts the text of the chosen file in the box, where it can still be changed. The
@@ -1570,6 +1660,7 @@ function addImported(name, setting, lines) {
       parent: line.parent === -1 ? list.id : ids[line.parent],
       position: i,
       title: line.title,
+      note: line.note,
       whenDone: whenDone,
       doneAt: line.box === '[x]' ? Date.now() : 0,
       newItems: line.dot ? setting : settingBelow(setting),
@@ -2096,6 +2187,7 @@ $('arrange-lists').addEventListener('click', toggleArranging);
 $('edit-item').addEventListener('click', () => openEditForm(state.current));
 $('cancel-edit').addEventListener('click', closePanel);
 $('delete-item').addEventListener('click', () => deleteItem(panelItemId));
+$('edit-note').addEventListener('click', editNote);
 $('place').addEventListener('change', placeChanged);
 $('edit-form').addEventListener('submit', (event) => {
   event.preventDefault();
@@ -2176,6 +2268,7 @@ setInterval(syncIfVisible, SYNC_EVERY_MS);
 setInterval(checkStream, CHECK_STREAM_MS);
 
 render();
+readyToAdd();
 sync();
 checkStream();
 
