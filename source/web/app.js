@@ -204,6 +204,8 @@ function blankItem(id, owner) {
     code: '', // the server makes one when the item is first shared
     people: [], // the others it is shared with, as { name, addedBy }
     unsent: {}, // the fields that the server doesn't have yet
+    // `noteBefore` is here too while a changed note is in there. It is the note that
+    // the change started from.
   };
 }
 
@@ -236,6 +238,9 @@ function topOf(parent) {
 // Every change to an item goes through here, so that the server hears about it.
 // Object.assign copies the fields of the second object into the first.
 function change(item, fields) {
+  if ('note' in fields && !('note' in item.unsent)) {
+    item.noteBefore = item.note; // the server gets only the difference, see withNoteEdit
+  }
   Object.assign(item, fields);
   Object.assign(item.unsent, fields);
 }
@@ -444,7 +449,7 @@ async function sync() {
     page: PAGE_VERSION,
     user: user,
     since: state.rev,
-    changes: sent,
+    changes: sent.map(withNoteEdit),
   });
 
   // The app kept running during that await, so things may have changed.
@@ -540,6 +545,38 @@ function unsentChanges() {
   return all.slice(0, count);
 }
 
+// Puts only the changed lines of a note in a change, so that the server can keep what
+// others changed in it meanwhile. An item that is new to the server has 'created' in
+// its change, and sends the whole note, because there is nothing to compare it with.
+function withNoteEdit(fields) {
+  const before = findItem(fields.id).noteBefore;
+  if (!('note' in fields) || 'created' in fields || before === undefined) {
+    return fields;
+  }
+  const { note, ...others } = fields; // `others` gets all fields but the note
+  return before === note ? others : { ...others, noteEdit: noteEdit(before, note) };
+}
+
+// Finds the lines that differ between two texts. It skips those that are equal at the
+// start and at the end, but takes one more on each side, so that the server can find
+// the place. The '\n' at both ends stands for the start and the end of the note.
+// editBetween in notes.go does the same in Go.
+function noteEdit(before, after) {
+  const old = ['\n', ...before.split('\n'), '\n'];
+  const now = ['\n', ...after.split('\n'), '\n'];
+  let start = 0;
+  while (start + 2 < Math.min(old.length, now.length) && old[start + 1] === now[start + 1]) {
+    start++;
+  }
+  let oldEnd = old.length - 1;
+  let newEnd = now.length - 1;
+  while (Math.min(oldEnd, newEnd) - 1 > start && old[oldEnd - 1] === now[newEnd - 1]) {
+    oldEnd--;
+    newEnd--;
+  }
+  return { at: start, old: old.slice(start, oldEnd + 1), new: now.slice(start, newEnd + 1) };
+}
+
 // A Map finds an item by its id at once, where findItem has to search them all.
 function itemsById() {
   return new Map(state.items.map((item) => [item.id, item]));
@@ -570,6 +607,13 @@ function mergeReply(reply, sent) {
     for (const name in fields) { // visits the names of the fields
       if (item && item.unsent[name] === fields[name]) {
         delete item.unsent[name];
+      }
+    }
+    if (item && 'note' in fields) {
+      if ('note' in item.unsent) {
+        item.noteBefore = fields.note; // it changed again since
+      } else {
+        delete item.noteBefore;
       }
     }
   }
@@ -612,7 +656,7 @@ function sendAllAgain() {
       continue;
     }
     // This takes the fields named on the left out of a copy, and leaves the rest.
-    const { id, owner, code, people, unsent, deleted, ...fields } = item;
+    const { id, owner, code, people, unsent, noteBefore, deleted, ...fields } = item;
     item.unsent = { ...fields, ...unsent };
   }
 }
@@ -1213,9 +1257,9 @@ function editNote() {
   box.setSelectionRange(box.value.length, box.value.length); // at the end
 }
 
-// Adds the note in the form to `fields`, if it was changed. Someone else may have
-// changed the note since the form was opened, and saving other settings must not put
-// the old one back. defaultValue is what openEditForm put in the box.
+// Adds the note in the form to `fields`, if it was changed. defaultValue is what
+// openEditForm put in the box. Someone else may have changed the note since then, and
+// saving only other settings must not put the old one back.
 function readNote(fields) {
   const box = $('item-note');
   if (box.value !== box.defaultValue) {
@@ -1318,7 +1362,12 @@ function saveSettings(item, place) {
   }
   const viewers = moves ? newViewers(item, place) : [];
   const step = undoStep(item, fields);
+  const oldNote = $('item-note').defaultValue;
+  const noteIsNewer = item.note !== oldNote;
   change(item, fields);
+  if ('note' in fields && noteIsNewer) {
+    item.noteBefore = oldNote; // what we changed is the note from before that
+  }
   if (moves) {
     offerMoveUndo(item, step, viewers);
   }

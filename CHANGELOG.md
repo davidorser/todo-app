@@ -12,6 +12,7 @@ The number in brackets is the git commit where that version ends. The newest ver
 
 - Every item and list can have a note of up to 10,000 characters, for longer text such as cooking steps. Write it in the item's **Settings**. It shows when you open the item, with its line breaks.
 - An item with a note has a page icon on its row, in place of the list icon. Both open the item.
+- Two people can change the same note at once. If they change different lines, both changes stay. If they change the same line, both versions stay, one below the other.
 
 **Changed**
 

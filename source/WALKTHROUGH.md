@@ -20,6 +20,7 @@ If you think in FRC terms, the page is like the driver station and the server is
 | `live.go` | Tells every open page at once that something changed |
 | `store.go` | Opens the database, and keeps accounts and sign-ins |
 | `items.go` | Saves and reads items, and holds the rules for who may change what |
+| `notes.go` | Changes a note line by line, so that two people can work on it at once |
 | `sharing.go` | Shares lists, and finds them |
 | `upgrades.go` | The layout of the database, and the steps from each version to the next |
 | `people.go` | Reads `users.txt` |
@@ -69,6 +70,7 @@ The structs worth knowing:
 | `item` | `items.go` | A to-do, a list, or anything else on a line. Its `Parent` field says which item it is inside |
 | `news` | `items.go` | What `sync` returns: the items a browser hasn't seen |
 | `step` | `items.go` | One item on the way up from an item to the top |
+| `noteEdit` | `notes.go` | Some lines of a note, before and after a change |
 | `sharedWith` | `sharing.go` | One person an item is shared with |
 | `foundList` | `sharing.go` | One search result, for "Find a list" |
 | `user` | `store.go` | One account in the database |
@@ -153,6 +155,8 @@ function change(item, fields) {
   Object.assign(item.unsent, fields);
 }
 ```
+
+(The real one also remembers the old text of a note, see [Two people, one note](#two-people-one-note).)
 
 `Object.assign` copies every field of the second object into the first. So `change(item, { title: 'Oat milk' })` sets the title, and also puts it in the bag to send. `for (const name in fields)` visits the names, and `item[name]` is the field with that name. C++ has nothing like it, because field names are gone after compiling. Go's nearest thing is a `map`, which is what `fieldsOf` in `items.go` makes.
 
@@ -270,6 +274,30 @@ Some fields are there for later and nothing on the page uses them yet: `subtitle
 
 A `note` is one long text, with `\n` for each new line as in C. HTML treats a line break like a space, so `style.css` has `white-space: pre-wrap` for the note, which means "show it as it is typed". The page puts the text there with `textContent`, never as HTML. Otherwise a note with `<script>` in it could run as a program in the browser of everyone on the list.
 
+## Two people, one note
+
+For most fields, the last change wins. For a long note that would be bad: if you fix a line at the top while someone else adds one at the bottom, one of you would lose your work. So the page sends only the lines that changed. It is the same idea as `diff` and `patch`, or merging in git.
+
+Say the note is `gin`, `lime`, `ice`, and you change `lime` to `lemon`. `noteEdit` in `app.js` compares the two texts and sends this:
+
+```json
+{ "at": 1, "old": ["gin", "lime", "ice"], "new": ["gin", "lemon", "ice"] }
+```
+
+It skips lines from the start while they are equal, and then from the end. What is left in the middle is the change, plus one equal line on each side, so that the server can find the place. At the very start or end of the note there is no such line, so `"\n"` stands in for it.
+
+`applyTo` in `notes.go` then makes the change in the note as it is now:
+
+1. **It finds the old lines,** even if they have moved up or down, and puts the new ones in their place.
+2. **It finds the new lines there already.** The browser sent the change twice, because the first reply got lost. Nothing to do.
+3. **It finds neither,** because someone else changed the same lines. It keeps both versions, one below the other.
+
+It has two limits. If a note repeats the same three lines, and someone else moved them at that moment, the change can land on the wrong copy. And if two changes together make a note longer than 10,000 characters, the server refuses the second one.
+
+To compare, the page needs the note from before your change. `change` keeps it in `item.noteBefore` until the server has the new one, which also works if you were offline for a day.
+
+Two things in this Go code are new. `slices.Concat(lines[:at], with, lines[at+count:])` joins three slices into a new one, where C would need a `malloc` and three `memcpy`. And `replace` is a function inside a function. It can use `lines` from the function around it, like a C++ lambda that starts with `[&]`.
+
 ## Moving an item
 
 A mouse can drag any row. A finger needs the handles that **Arrange** shows, because anywhere else it scrolls the page. All of this is in `app.js`.
@@ -350,6 +378,8 @@ Every change gets the next number, and `recordAndWrite` in `items.go` writes one
 | 42 | `lq3x-8fk2` | 1 | `{"title":"Milk"}` | `{"title":"Oat milk"}` |
 
 It is like `git log`, with one small commit for each change. The page can't show it yet. It is recorded already because changes that weren't written down can't be found later.
+
+Of a changed note, the row has only the lines that changed, and where they start: `{"note":{"at":1,"lines":["gin","lime","ice"]}}`. Otherwise, fixing one word in a long recipe would store the whole recipe twice.
 
 This also means that deleting something on the page doesn't erase its text from the server.
 
