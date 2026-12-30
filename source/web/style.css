@@ -139,7 +139,8 @@ input { font: inherit; color: inherit; }
 
 #edit-form, #edit-form div:not(.buttons), #import-form, #share-form, #find-form, #share-add { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.5rem; max-width: 26rem; }
 #edit-form label, #import-form label, #share-add label, #find-form label { font-weight: 600; }
-#edit-form select, #import-form select { width: 100%; font: inherit; color: inherit; }
+/* A little smaller than other text, so that the longest choice fits on a phone. */
+#edit-form select, #import-form select { width: 100%; padding: 0 0 0 0.5rem; font: inherit; font-size: 1rem; color: inherit; }
 #place-note:empty, #import-note:empty { display: none; }
 #import-text { padding: 0.75rem 0.875rem; font: inherit; color: inherit; resize: vertical; tab-size: 4; }
 #import-file { max-width: 100%; min-height: 2.75rem; }
