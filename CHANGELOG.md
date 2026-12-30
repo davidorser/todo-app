@@ -6,7 +6,7 @@ The number in brackets is the git commit where that version ends. The newest ver
 
 ## Version 6: lists inside lists
 
-29 December 2026 (PR_LINK)
+29 December 2026 ([PR 6](https://github.com/davidorser/todo-app/pull/6))
 
 **Added**
 
