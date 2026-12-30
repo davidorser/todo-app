@@ -4,7 +4,7 @@
 // The server's copy is used when it answers, so updating the app only means
 // replacing the program on the server.
 const PREFIX = 'todo:' + self.registration.scope + ':';
-const CACHE = PREFIX + 'v9';
+const CACHE = PREFIX + 'v10';
 const WAIT_MS = 3000;
 const FILES = [
   './',
@@ -39,6 +39,7 @@ self.addEventListener('activate', (event) => {
 self.addEventListener('fetch', (event) => {
   const { request } = event;
   if (request.method !== 'GET' || !request.url.startsWith(self.registration.scope)) return;
+  if (request.url.startsWith(self.registration.scope + 'api/')) return; // api/live never ends
 
   const fresh = fetch(request, { cache: 'no-cache' }).then(async (response) => {
     if (response.ok && !response.redirected) {

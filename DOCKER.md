@@ -73,7 +73,7 @@ todo.example.com {
 
 `http://your-server:8090/` stops working. To go back, remove the line from `.env` and run `docker compose up -d`.
 
-With another proxy, make sure it keeps the original `Host` header and adds the visitor's address to `X-Forwarded-For`. The app uses that address to limit password guessing.
+With another proxy, make sure it keeps the original `Host` header and adds the visitor's address to `X-Forwarded-For`. The app uses that address to limit password guessing. The proxy must also pass on the replies from `/api/live` bit by bit, without collecting them first. Caddy does this by itself. If a proxy doesn't, the app still works, but changes from other people take up to 30 seconds to show up.
 
 ## Everyday jobs
 

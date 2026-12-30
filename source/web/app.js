@@ -11,7 +11,9 @@ const PAGE_VERSION = 5; // the server refuses a page that is too old, see server
 const STORAGE_KEY = 'todo.state.v3';
 const OLD_STORAGE_KEY = 'todo.state.v2'; // where pages before version 5 kept theirs
 const UNDO_MS = 7000;
-const SYNC_EVERY_MS = 30000;
+const SYNC_EVERY_MS = 30000; // in case the signals from the server don't get through
+const SILENCE_MS = 12000; // the server sends something every 5 seconds, see live.go
+const CHECK_STREAM_MS = 3000;
 const SYNC_DELAY_MS = 300;
 const ASK_LIMIT_MS = 20000; // give up on a request after this
 const MAX_CHANGES = 200; // the most the server takes at once
@@ -62,6 +64,12 @@ let undoTimer = 0;
 let syncTimer = 0;
 let syncing = false; // a request is on its way
 let syncAgain = false; // something changed while it was
+let stream = null; // the connection on which the server signals changes, or null
+let lastHeard = 0; // when the last signal came, in milliseconds since 1970
+let heardRev = 0; // the change number of a signal that came during a sync, or 0
+let pressing = false; // a finger or mouse button is down
+let pressTimer = 0; // runs for a moment after it went up, or 0
+let redrawLater = false; // something changed while the page couldn't be redrawn
 
 // Finds a part of the page by its id in index.html.
 function $(id) {
@@ -427,6 +435,8 @@ async function sync() {
 
   // The app kept running during that await, so things may have changed.
   syncing = false;
+  const missed = heardRev; // someone else's change, maybe too late for this reply
+  heardRev = 0;
   if (state.user !== user) {
     return; // signed in or out meanwhile
   }
@@ -453,12 +463,47 @@ async function sync() {
     showProblem(reply.error);
   }
 
-  // Don't redraw while someone edits a title or drags a row. Both redraw at the end.
-  if (!isBusy() || needsSignIn) {
-    render();
-  }
-  if (syncAgain || (!reply.error && hasUnsent())) {
+  redraw();
+  checkStream();
+  if (syncAgain || (!reply.error && (hasUnsent() || missed > state.rev))) {
     syncSoon();
+  }
+}
+
+// Keeps a connection to the server open while the page is showing. On it the server
+// says at once when anyone changes something. After a lost connection, an
+// EventSource tries again by itself. That can fail, and a connection can also die
+// without anyone noticing, so this runs every few seconds to look after it.
+function checkStream() {
+  const wanted = state.user !== '' && !needsSignIn && !document.hidden;
+  const dead = stream !== null &&
+    (stream.readyState === EventSource.CLOSED || Date.now() - lastHeard > SILENCE_MS);
+  if (stream && (dead || !wanted)) {
+    stream.close();
+    stream = null;
+  }
+  if (wanted && !stream) {
+    lastHeard = Date.now();
+    stream = new EventSource('api/live');
+    stream.addEventListener('message', hearSignal);
+    // This sync finds out what is wrong: no connection, or not signed in any more.
+    stream.addEventListener('error', () => {
+      if (!offline) {
+        sync();
+      }
+    });
+  }
+}
+
+// A signal holds the number of the newest change on the server. The first one comes
+// as soon as the connection is open, so this also catches up after a lost one.
+function hearSignal(event) {
+  const rev = Number(event.data);
+  lastHeard = Date.now();
+  if (syncing) {
+    heardRev = rev; // it may be our own change, so see what the reply brings
+  } else if (rev !== state.rev || offline || hasUnsent()) {
+    sync();
   }
 }
 
@@ -568,6 +613,7 @@ function setHome(id) {
 
 // Redraws everything from `state`. Nothing else decides what the lists show.
 function render() {
+  redrawLater = false;
   const signedIn = Boolean(state.user && !needsSignIn);
   if (panel === 'share' && !findShown(panelItemId)) {
     panel = ''; // the list was deleted, or isn't shared with us any more
@@ -635,9 +681,41 @@ function render() {
   $('saved').textContent = savedText();
 }
 
-// Whether redrawing the page now would interrupt someone.
+// Whether redrawing the page now would interrupt someone. A tap only counts if the
+// same button is still there when the finger goes up.
 function isBusy() {
-  return editingId !== '' || (drag !== null && drag.moved);
+  return editingId !== '' || pressing || (drag !== null && drag.moved);
+}
+
+// Draws what came from elsewhere. Someone who is busy gets it when they are done.
+function redraw() {
+  if (isBusy() && !needsSignIn) {
+    redrawLater = true;
+  } else {
+    render();
+  }
+}
+
+function pressStarts(event) {
+  if (event.button === 0) { // the left mouse button, or a finger
+    clearTimeout(pressTimer);
+    pressTimer = 0;
+    pressing = true;
+  }
+}
+
+// The click comes just after the finger goes up, so wait a moment for it.
+function pressEnds() {
+  if (!pressing || pressTimer) {
+    return;
+  }
+  pressTimer = setTimeout(() => {
+    pressTimer = 0;
+    pressing = false;
+    if (redrawLater) {
+      redraw();
+    }
+  }, 200);
 }
 
 function isDone(item) {
@@ -999,11 +1077,7 @@ function finishEdit(newText, keepFocus) {
     focusTitle(id);
   } else {
     // Wait a moment, so that a tap on another button still lands on that button.
-    setTimeout(() => {
-      if (!isBusy()) {
-        render();
-      }
-    }, 200);
+    setTimeout(redraw, 200);
   }
 }
 
@@ -1677,6 +1751,7 @@ async function signOut() {
   waiting = 0;
   state = emptyState(); // leave no copy of the lists in this browser
   needsSignIn = true;
+  checkStream(); // closes it
   saveState();
   render();
   $('name').focus();
@@ -1705,6 +1780,14 @@ $('undo').addEventListener('click', undo);
 $('go-up').addEventListener('click', goUp);
 $('new-list').addEventListener('click', () => openEditForm(''));
 $('find-list').addEventListener('click', openFindForm);
+document.addEventListener('pointerdown', pressStarts);
+document.addEventListener('pointerup', pressEnds);
+document.addEventListener('pointercancel', pressEnds);
+document.addEventListener('pointermove', (event) => {
+  if (event.buttons === 0) {
+    pressEnds(); // the mouse button was let go where the page couldn't see it
+  }
+});
 document.addEventListener('pointermove', moveDrag);
 document.addEventListener('pointerup', () => endDrag(true));
 document.addEventListener('pointercancel', () => endDrag(false));
@@ -1767,12 +1850,11 @@ window.addEventListener('storage', (event) => {
     waiting = 0;
     hideUndo();
   }
-  if (!isBusy()) {
-    render();
-  }
+  redraw();
 });
 
-// Sync when the connection returns, when the app is looked at, and regularly.
+// Sync when the connection returns, when the app is looked at, and regularly. The
+// signals from the server come on top of that, see checkStream.
 function syncIfVisible() {
   if (!document.hidden) {
     sync();
@@ -1780,10 +1862,13 @@ function syncIfVisible() {
 }
 window.addEventListener('online', sync);
 document.addEventListener('visibilitychange', syncIfVisible);
+document.addEventListener('visibilitychange', checkStream);
 setInterval(syncIfVisible, SYNC_EVERY_MS);
+setInterval(checkStream, CHECK_STREAM_MS);
 
 render();
 sync();
+checkStream();
 
 // Offline use and "install" need https. On plain http the app still works as a page.
 if ('serviceWorker' in navigator) {

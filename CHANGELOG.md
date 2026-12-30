@@ -4,6 +4,20 @@ What changed in each version of the to-do app, newest first. Every change to the
 
 The number in brackets is the git commit where that version ends. The newest version has only a link to its pull request, which shows the commit once it is merged. [DOCKER.md](DOCKER.md#update-it) explains how to update, and how to go back to an older version.
 
+## Version 7: changes show up at once
+
+30 December 2026 ([PR 7](https://github.com/davidorser/todo-app/pull/7))
+
+**Changed**
+
+- When someone adds, checks off or changes something, everyone else who has the app open sees it in less than a second. Before, it could take 30 seconds. While the page is showing, it keeps a connection to the server open, and the server uses it to say that something changed.
+- After a lost connection, the page connects again by itself and gets what it missed. It also says "Offline" sooner.
+- If a change from someone else arrives while you are pressing a button, the page waits until you let go before it redraws, so that your tap still counts.
+
+**Before you update**
+
+- Nothing to prepare. The database layout is the same as in version 5. Reload pages that are still open, because an old page keeps checking only every 30 seconds.
+
 ## Version 6: lists inside lists
 
 29 December 2026 ([PR 6](https://github.com/davidorser/todo-app/pull/6))

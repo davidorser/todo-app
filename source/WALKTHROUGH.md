@@ -17,6 +17,7 @@ If you think in FRC terms, the page is like the driver station and the server is
 |---|---|
 | `main.go` | Starts and stops the server, and handles the command line |
 | `server.go` | One function for each kind of request |
+| `live.go` | Tells every open page at once that something changed |
 | `store.go` | Opens the database, and keeps accounts and sign-ins |
 | `items.go` | Saves and reads items, and holds the rules for who may change what |
 | `sharing.go` | Shares lists, and finds them |
@@ -38,7 +39,7 @@ You type "Milk" and press Add. This is what runs:
 5. **`items.go`, `sync`:** `saveItem` checks each change, writes it in the history and saves the item. Then `newerItems` finds everything the browser hasn't seen yet.
 6. **Back in `app.js`,** `mergeReply()` empties the `unsent` bags and adds what came from your other devices. Then `render()` redraws.
 
-Other devices ask for changes every 30 seconds while the page is showing, and also when you return to it.
+Other devices hear about it at once, see [How changes reach everyone](#how-changes-reach-everyone).
 
 ## Go, using this code
 
@@ -64,6 +65,7 @@ The structs worth knowing:
 |---|---|---|
 | `server` | `server.go` | What the request functions share: the database, the list of people, the count of wrong passwords |
 | `store` | `store.go` | The open database |
+| `bell` | `live.go` | The open pages that want to hear about changes |
 | `item` | `items.go` | A to-do, a list, or anything else on a line. Its `Parent` field says which item it is inside |
 | `news` | `items.go` | What `sync` returns: the items a browser hasn't seen |
 | `step` | `items.go` | One item on the way up from an item to the top |
@@ -123,7 +125,7 @@ An `int` or a `string` in Go always has a value, so `""` can mean "set it to emp
 
 Go's web library runs each request in its own goroutine, which is like a very cheap thread. Two requests can therefore run the same function at the same moment. That is why `failures` and `people` have a `sync.Mutex`: only one goroutine can hold the lock, so the others wait their turn. SQLite looks after its own data.
 
-`main.go` also uses channels, in `serve`. A channel passes a value from one goroutine to another. `select` waits until one of several channels has something.
+`main.go` also uses channels, in `serve`. A channel passes a value from one goroutine to another. `select` waits until one of several channels has something. `live.go` uses both to wake up the goroutines that look after the open pages.
 
 ## JavaScript, using this code
 
@@ -272,7 +274,7 @@ A mouse can drag any row. A finger needs the handles that **Arrange** shows, bec
 
 - **Following the mouse or finger.** The browser sends `pointerdown`, then many `pointermove` events, then `pointerup`. `makeDraggable` listens for the first one on each row. `moveDrag` and `endDrag` listen on the whole `document`, because by then the pointer can be anywhere.
 - **Click or drag?** Both start with the button going down. `drag.moved` stays `false` until the mouse has moved 6 pixels, much like debouncing a switch.
-- **One variable holds the state.** `drag` is `null` when nothing is being dragged. A state machine on a robot would do the same with an `enum`. During a drag, `sync` doesn't redraw, because that would replace the row that is being dragged. `isBusy` checks this, and also whether someone is editing a title.
+- **One variable holds the state.** `drag` is `null` when nothing is being dragged. A state machine on a robot would do the same with an `enum`. During a drag, `sync` doesn't redraw, because that would replace the row that is being dragged. `isBusy` checks this, and also whether someone is editing a title or pressing a button.
 - **Finding the place.** `markPlace` asks the browser which row is under the pointer. The top quarter of a row means above it, the bottom quarter means below it, and the middle means inside it. `placeItem` works out the new `parent` and `position`. Positions are fractions, so an item between 3 and 4 gets 3.5 and no other item has to change. Every number in JavaScript is a C `double`, so this could only run out after about 50 moves into the same gap.
 
 `mayMove` first checks two things: an item can't go inside itself, and only its owner can take something out of a shared list. The server checks both again, in `mayChange`.
@@ -352,6 +354,25 @@ A code is not a password. `find` starts from the searcher's own rows in `shares`
 
 **Two people changing the same item.** A browser sends only the fields that changed. If one person renames an item while another checks it off, both changes stay. If both change the same field, the last one to reach the server wins, and the other is still in the history.
 
+## How changes reach everyone
+
+A web server can't call a browser. It can only answer. So the page asks a question, `/api/live`, that the server never finishes answering. The connection stays open, and the server adds a line to its answer whenever something changes. This is called server-sent events, and browsers have it built in as `EventSource`.
+
+Ann checks off the milk, and Bob is in another aisle:
+
+1. Ann's page sends her change with `sync`, as always.
+2. **`server.go`, `sync`** saves it and calls `s.bell.ring()`.
+3. **`live.go`:** each open page has its own goroutine running `live`, which sleeps in a `select`. `ring` wakes them all up, and each one sends its page the number of the newest change, such as `data: 412`.
+4. **`app.js`, `hearSignal`:** Bob's page has only got as far as 411, so it calls `sync()` and gets the milk. Ann's page has 412 already and does nothing.
+
+The signal says only that something changed, and not what. `sync` already knows who may see what, so the signal needs no rules of its own. It also makes a lost signal harmless, because the next one leads to everything that was missed.
+
+**The bell is like an interrupt flag.** In C on a small controller, the interrupt sets `changed = true` and the main loop does the work. Setting the flag twice before the loop gets to it is no problem. Here the flag is a channel with room for one message. `ring` puts a message in, and if there is one already, the `default` in its `select` skips it. The difference is that a goroutine can sleep until the flag is set, where a loop has to keep looking.
+
+**When the connection breaks.** `EventSource` connects again by itself after a second, and the first line it gets is the newest number, so the page catches up. But a phone that loses its signal may not notice that the connection is dead. So the server sends the number every 5 seconds even if nothing changed, like the heartbeat between a robot and its driver station. `checkStream` in `app.js` starts a new connection after 12 seconds of silence. It also closes the connection while the page is hidden, to save the phone's battery.
+
+**The old way is still there.** The page also syncs every 30 seconds, in case something on the way blocks the signals.
+
 ## Room to grow
 
 To give items a new detail, add a field to `item` in `items.go`, a column with a new step in `upgrades.go`, and a word in `itemColumns`, `scanItem` and `writeItem`. In `app.js`, add it to `blankItem`. Saving, syncing and the history then work by themselves, because they handle fields by name.
@@ -381,6 +402,6 @@ Three small changes to start with:
 2. **JavaScript:** in `buildTree`, swap `a.position` and `b.position` to turn the order of everything around.
 3. **Go:** in `password.go`, change `minPassword` to 12. Then find the two places in `app.js` that tell people it's 10. The compiler can't catch that kind of mismatch.
 
-`go test .` runs the automatic checks in `server_test.go` and `items_test.go`. Run it after changing any Go code.
+`go test .` runs the automatic checks in the files that end in `_test.go`. Run it after changing any Go code.
 
 In the browser, press F12 and open the Console. JavaScript errors appear there, and `console.log(state)` in the code is the equivalent of `printf`.

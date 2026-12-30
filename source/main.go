@@ -144,13 +144,19 @@ func serve(dataDir, usersFile, address, cert, key string, behindProxy bool) erro
 	if err != nil {
 		return err
 	}
+	// Every request carries a context, which can tell it to stop. These all come from
+	// `untilStop`, so calling stopLive ends the ones that would never finish, see live.go.
+	untilStop, stopLive := context.WithCancel(context.Background())
+	defer stopLive()
 	web := &http.Server{
 		Handler:           handler,
+		BaseContext:       func(net.Listener) context.Context { return untilStop },
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       30 * time.Second,
 		WriteTimeout:      60 * time.Second,
 		IdleTimeout:       2 * time.Minute,
 	}
+	web.RegisterOnShutdown(stopLive)
 	scheme := "http"
 	if cert != "" {
 		scheme = "https"
