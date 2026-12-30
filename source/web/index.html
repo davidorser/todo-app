@@ -174,7 +174,8 @@ Tent
           <button type="button" id="edit-note" class="quiet">Edit note</button>
         </div>
 
-        <form id="add-form">
+        <!-- tabindex="-1" lets the script put the focus here, see readyToAdd. -->
+        <form id="add-form" tabindex="-1" aria-label="Add an item">
           <label class="hidden-label" for="new-item">New to-do</label>
           <input id="new-item" type="text" maxlength="500" placeholder="Add an item" autocomplete="off" enterkeyhint="done">
           <button type="submit" class="primary">Add</button>

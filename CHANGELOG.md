@@ -16,6 +16,7 @@ The number in brackets is the git commit where that version ends. The newest ver
 
 **Changed**
 
+- After you open an item, one press of Tab goes to the **Add** box. The cursor no longer jumps there by itself when you save an item's settings or make a new list.
 - The list icon is lighter on items with nothing inside. It still opens them, so that you can add things.
 - **Import** keeps the notes from Microsoft To Do as notes, exactly as they were written.
 

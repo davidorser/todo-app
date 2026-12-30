@@ -1182,9 +1182,15 @@ function showItem(id) {
   saveState();
   render();
   window.scrollTo(0, 0);
-  // Focusing something that isn't on the screen does nothing.
-  focusCurrentList();
-  $('go-up').focus({ preventScroll: true });
+  scrollToCurrentList();
+  readyToAdd();
+}
+
+// Puts the keyboard focus on the form around the Add box, but not in the box. So the
+// next Tab goes into the box, and no keyboard pops up on a phone. Focusing something
+// that isn't on the screen does nothing.
+function readyToAdd() {
+  $('add-form').focus({ preventScroll: true });
 }
 
 // Opens what the open item is inside. For a list, that is the screen with all
@@ -1345,7 +1351,7 @@ function saveEditForm() {
   panel = '';
   dataChanged();
   scrollToCurrentList();
-  $('new-item').focus();
+  readyToAdd();
 }
 
 function saveSettings(item, place) {
@@ -2262,6 +2268,7 @@ setInterval(syncIfVisible, SYNC_EVERY_MS);
 setInterval(checkStream, CHECK_STREAM_MS);
 
 render();
+readyToAdd();
 sync();
 checkStream();
 
