@@ -52,9 +52,11 @@ People's lists, names, setup codes and passwords stay on your server. `.gitignor
 
 ### License
 
-Copyright (C) 2026 David Orser
+Copyright (C) 2026 David John Orser
 
 This project is licensed under the GNU Affero General Public License, version 3. You may use, change and share it. If you share it, or let other people use a changed version over a network, you have to offer them its source code under the same license. [LICENSE](LICENSE) has the full terms.
+
+For other commercial terms, contact me at davidorser [at] gmail [dot] com.
 
 ### Development timeline
 
