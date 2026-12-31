@@ -4,6 +4,22 @@ What changed in each version of the to-do app, newest first. Every change to the
 
 The number in brackets is the git commit where that version ends. The newest version may have only a link to its pull request, which shows the commit once it is merged. [DOCKER.md](DOCKER.md#update-it) explains how to update, and how to go back to an older version.
 
+## Version 14: the right number next to an item
+
+31 December 2026 ([PR 18](https://github.com/davidorser/todo-app/pull/18))
+
+**Fixed**
+
+- The number next to an item with others inside it is now always how many are still to do, at every level. When everything inside was checked off, it showed how many items there were instead, so a finished list looked unfinished. Now there is no number then.
+
+**Changed**
+
+- An item with only plain items inside, which have a dot and no checkbox, no longer has a number either. Open it to see how many there are.
+
+**Before you update**
+
+- There is no change to the database. Reload pages that are still open.
+
 ## Version 13: big imports, and choosing what to import
 
 31 December 2026 (`5473945`, [PR 15](https://github.com/davidorser/todo-app/pull/15))

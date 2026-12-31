@@ -1121,11 +1121,13 @@ function makeRow(item, depth, tree, withSubtitles) {
   words.append(makeTitle(item), ...makeDetails(item, withSubtitles));
   row.append(...makeBadge(item), words);
 
-  if (hasInside) {
+  // How many checkboxes inside are still open. With none left, there is no number.
+  const toDo = countToDo(item.id, tree);
+  if (toDo > 0) {
     const count = document.createElement('span');
     count.className = 'inside-count';
-    count.textContent = countToDo(item.id, tree) || tree.get(item.id).length;
-    count.title = describeInside(item.id, tree);
+    count.textContent = toDo;
+    count.title = toDo + ' to do';
     row.append(count);
   }
   if (arranging) {
