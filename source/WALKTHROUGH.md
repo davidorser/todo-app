@@ -190,7 +190,7 @@ return itemsIn(state.current).filter((item) => item.doneAt);
 
 ### `Map`, for finding things fast
 
-`findItem` looks at every item until it finds the right one. That is fine once, but not inside a loop over thousands. `itemsById` builds a `Map`, which is like `std::unordered_map`: `byId.get(id)` goes straight to the item. The values are references, so nothing is copied.
+Searching an array looks at every item until it finds the right one. That is fine once, but not inside a loop over thousands. `itemsById` builds a `Map`, which is like `std::unordered_map`: `byId.get(id)` goes straight to the item. The values are references, so nothing is copied. `findItem` keeps such a `Map` from one call to the next, and makes a new one when the array has changed. With 9,000 items, that made a long list draw about 20 times faster.
 
 ### Events, not a loop
 
@@ -350,19 +350,26 @@ Google gives you a zip file with one small `.json` file for each note. This is t
 
 1. **`unzip`** finds the `.json` files in the zip file and returns their text.
 2. **`keepNotes`** turns each text into an object with `JSON.parse`, and leaves out what isn't a note from Keep. After that, `note.title` just works. JavaScript needs no struct for it, because JSON is JavaScript's own way to write an object.
-3. **`readKeep`** makes the lists. They have the same `lines` as those from `readList`, so `addImported` can make the items of both.
+3. **`readKeep`** finds out what each note can become, and `showKeepNotes` makes a row with a checkbox for each. A checkbox changes `isChosen` of its note, and `describeKeep` then counts again. `keepLists` makes the lists from the notes that are checked. They have the same `lines` as those from `readList`, so `addImported` can make the items of both.
+4. **`readWrittenList`** decides whether a text note is really a list. It counts the lines that start with a mark, such as a dash or star, and compares that with all lines. The pattern `ITEM_MARK` has a `u` at the end, which allows `\p{L}`: any letter, in any alphabet.
 
-**A zip file is read from its end.** The last record, 22 bytes long, says where the table of contents starts. Each entry in that table says where its file starts and how big it is. In C you would `fseek` to the end, read into a struct, and `fseek` again. JavaScript has no structs or pointers, so a `DataView` does it with a position in bytes:
+**A zip file is read from its end.** The last record, 22 bytes long, says where the table of contents starts. Each entry in that table says where its file starts and how big it is. In C you would `fseek` to the end, read into a struct, and `fseek` again. `readBytes` is the `fseek` and `fread` here: `file.slice(start, end)` only says which part you mean, and `arrayBuffer()` reads it. So the pictures in the zip file never get into memory. JavaScript has no structs or pointers, so a `DataView` takes the numbers out, with a position in bytes:
 
 ```js
-const count = bytes.getUint16(end + 10, true);
+const count = last.getUint16(end + 10, true);
 ```
 
-This is like `*(uint16_t *)(bytes + end + 10)`. The `true` means that the lowest byte comes first, as on a PC. Reading outside the file is an error here and not a crash, and `unzip` uses that: if there is no last record, it runs off the start, and `readImportFiles` catches the error.
+This is like `*(uint16_t *)(last + end + 10)`. The `true` means that the lowest byte comes first, as on a PC. Reading outside the file is an error here and not a crash, and `unzip` uses that: if there is no last record, it runs off the start, and `readImportFiles` catches the error.
 
 **What the page can't show yet** isn't thrown away. `keepFields` puts the labels, dates and names of pictures in the item's `extra`, where a later version can find them. Colors and web addresses are used right away.
 
 **The files in it are compressed.** The browser has the code for that already. `pipeThrough` sends the bytes through a `DecompressionStream`, like `|` between two commands in a shell.
+
+**The progress bar while reading** needs no thread. At every `await`, the function stops until the data is there, and meanwhile the browser can draw the page and handle clicks. So `unzip` only has to call `showProgress(i, count)` before each file. That is a function it got as an argument, like a function pointer in C. `(done, total) => { ... }` makes one without a name, like a lambda in C++, and it can use the variables around it.
+
+Clicks during an `await` have a catch: you can press **Cancel** or choose another file while the first one is still being read. So `readImportFiles` takes a number from `importReading` when it starts. If that has changed when the reading is done, the result is thrown away.
+
+**The bar at the top** comes after that, while `sync` sends the new items, at most 200 in each request. `showSending` counts the items that still have something in `unsent`, and remembers the highest count as the total. `<progress>` is a normal part of HTML: set `max` and `value`, and the browser draws it.
 
 **`map` and `filter`** come up in `readKeep`. `map` makes a new array by calling a function for each element, and `filter` makes one with only the elements for which the function gives something true. In Python, both together are `[f(x) for x in list if ok(x)]`.
 

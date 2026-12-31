@@ -4,9 +4,36 @@ What changed in each version of the to-do app, newest first. Every change to the
 
 The number in brackets is the git commit where that version ends. The newest version has only a link to its pull request, which shows the commit once it is merged. [DOCKER.md](DOCKER.md#update-it) explains how to update, and how to go back to an older version.
 
+## Version 13: big imports, and choosing what to import
+
+31 December 2026 ([PR 15](https://github.com/davidorser/todo-app/pull/15))
+
+**Added**
+
+- **Import** shows a checkbox for each note from Google Keep, so you can leave some out. One more checkbox at the top is for all of them. A note that is too long can't be checked and is shown first. Before, one such note stopped the whole import.
+- A progress bar while **Import** reads files from Google Keep, and another at the top of the page while a big import is saved on the server. The second one shows for anything over 200 items.
+- If your lists are too big for this browser to keep an offline copy, the line at the bottom of the page says so. The browser then also asks before you close the page while something still has to be saved. Safari on a phone never asks.
+
+**Changed**
+
+- One import from Google Keep can have 25,000 items. It was 1,000, which 1,500 notes would always go over. Every line of a checklist counts as an item. Pasted text and text files can still have 1,000.
+- The lists from one import from Google Keep go together inside a list called **Google Keep**. With hundreds of checklists, your own lists would be hard to find between them. It also means that you can delete the whole import at once. A single list still goes straight into your lists.
+- A text note from Google Keep that is written as a list becomes a list, like a checklist. That is when more than half of its lines start with a dash, star, bullet, checkbox or number. All other text stays in one piece, as the note of one item.
+- A big import is saved more than twice as fast, because the page no longer pauses between requests. In a test, 9,000 items took 7 seconds instead of 19.
+- **Import** reads only the notes from the zip file, and skips over the pictures. Before, it loaded the whole file into memory, which could be too much for a phone.
+
+**Fixed**
+
+- A list with hundreds of items was slow to open when there were thousands of items in all. In a test with a slowed-down browser, a list of 750 notes took 2.7 seconds. Now it takes about 0.1.
+- If you import only one text note from Google Keep, it no longer gets a **Google Keep notes** list around it. It has its own place in your lists, with its text as the note.
+
+**Before you update**
+
+- There is no change to the database. Reload pages that are still open.
+
 ## Version 12: colors, due dates, and sharing anything
 
-30 December 2026 ([PR 14](https://github.com/davidorser/todo-app/pull/14))
+30 December 2026 (`9a6bad3`, [PR 14](https://github.com/davidorser/todo-app/pull/14))
 
 **Added**
 

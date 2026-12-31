@@ -21,6 +21,7 @@ const MAX_SEND = 700000; // the same in characters, see maxBody in server.go
 const MAX_TITLE = 500; // the longest title the server takes, see items.go
 const MAX_NOTE = 10000; // the longest note, also in index.html
 const MAX_IMPORT = 1000; // the most items in one imported list
+const MAX_KEEP = 25000; // the most items in one import from Google Keep
 const MAX_IMPORT_DEPTH = 40; // a little less than maxDepth in items.go
 
 // The colors and icons to choose from. The server stores the word or the emoji and
@@ -83,11 +84,14 @@ let foundText = ''; // what that search was for
 let waiting = 0; // how many lists others have shared with us that we haven't added
 let importFile = ''; // the name of the file that was chosen for an import, or ''
 let importKeep = null; // what readKeep made of the chosen files, if they are from Google Keep
+let importReading = 0; // counts how often files were chosen, see readImportFiles
 let importName = ''; // the list name that the page filled in by itself, or ''
 let listToShow = ''; // the id of a list to show as soon as the server has sent it
 let undoSteps = []; // what Undo has to put back, see offerUndo
 let undoShow = ''; // the id of an item that Undo should open again, or ''
 let undoTimer = 0;
+let copySaved = true; // the last saveState worked, so this browser has everything
+let sendTotal = 0; // how many items there were to send, for the progress bar, or 0
 let syncTimer = 0;
 let syncing = false; // a request is on its way
 let syncAgain = false; // something changed while it was
@@ -195,8 +199,11 @@ function addOldItem(saved, old, fields) {
 function saveState() {
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    copySaved = true;
   } catch {
-    // The server still has the list. Only the offline copy is missing.
+    // Browsers keep about 5 million characters for a page. The server still has the
+    // list. Only the offline copy is missing, see savedText and warnBeforeLeaving.
+    copySaved = false;
   }
 }
 
@@ -284,8 +291,21 @@ function copyOf(item) {
   return { ...item, unsent: { ...item.unsent } };
 }
 
+// Drawing one list looks up thousands of items. Searching the whole array each time
+// is slow when there are many, so this keeps a Map from the last call. Items are only
+// ever added to the array, or it is replaced by a new one. So the Map is still right if
+// it was made from the same array with the same length.
+let foundIn = null; // the array that the Map was made from
+let foundCount = 0; // its length at that time
+let foundById = new Map();
+
 function findItem(id) {
-  return state.items.find((item) => item.id === id);
+  if (foundIn !== state.items || foundCount !== state.items.length) {
+    foundIn = state.items; // only copies the pointer, not the array
+    foundCount = state.items.length;
+    foundById = itemsById();
+  }
+  return foundById.get(id);
 }
 
 // ---- The tree ----
@@ -476,9 +496,9 @@ async function ask(action, body) {
   }
 }
 
-function syncSoon() {
+function syncSoon(delay = SYNC_DELAY_MS) { // a default value, as in C++
   clearTimeout(syncTimer);
-  syncTimer = setTimeout(sync, SYNC_DELAY_MS);
+  syncTimer = setTimeout(sync, delay);
 }
 
 // Sends our changes and gets everyone else's.
@@ -532,11 +552,30 @@ async function sync() {
     showProblem(reply.error);
   }
 
+  showSending(); // even if redraw has to wait
   redraw();
   checkStream();
-  if (syncAgain || (!reply.error && (hasUnsent() || missed > state.rev))) {
+  if (sent.length > 0 && !reply.error && hasUnsent()) {
+    syncSoon(0); // a big import takes many requests, so don't pause between them
+  } else if (syncAgain || (!reply.error && (hasUnsent() || missed > state.rev))) {
     syncSoon();
   }
+}
+
+// Shows how much of a big import has reached the server. Anything that fits in one
+// request is too quick for a progress bar.
+function showSending() {
+  const left = state.items.filter(isUnsent).length;
+  sendTotal = left === 0 ? 0 : Math.max(sendTotal, left);
+  const signedIn = Boolean(state.user && !needsSignIn);
+  $('sending').hidden = !signedIn || sendTotal <= MAX_CHANGES;
+  const sent = sendTotal - left;
+  $('sending-bar').max = sendTotal || 1; // the browser draws value / max
+  $('sending-bar').value = sent;
+  // toLocaleString writes 9173 as 9,173, or as the browser's language has it.
+  $('sending-text').textContent = offline
+    ? 'No connection. ' + left.toLocaleString() + ' items still have to be saved.'
+    : 'Saving ' + sent.toLocaleString() + ' of ' + sendTotal.toLocaleString() + ' items. Keep this page open.';
 }
 
 // Keeps a connection to the server open while the page is showing. On it the server
@@ -730,6 +769,7 @@ function setHome(id) {
 // Redraws everything from `state`. Nothing else decides what the lists show.
 function render() {
   redrawLater = false;
+  showSending();
   const signedIn = Boolean(state.user && !needsSignIn);
   if (panel === 'share' && !findShown(panelItemId)) {
     panel = ''; // the list was deleted, or isn't shared with us any more
@@ -1037,10 +1077,16 @@ function savedText() {
   if (outdated) {
     return 'There is a new version of this app. Reload the page to use it.';
   }
-  if (offline) {
-    return hasUnsent() ? 'Offline. Your changes will be sent later.' : 'Offline.';
+  if (offline && hasUnsent()) {
+    return copySaved
+      ? 'Offline. Your changes will be sent later.'
+      : 'Offline. Keep this page open, or your last changes are lost.';
   }
-  return hasUnsent() ? 'Saving\u2026' : 'Saved. Signed in as ' + state.user;
+  if (offline) {
+    return 'Offline.';
+  }
+  return hasUnsent() ? 'Saving\u2026' : 'Saved. Signed in as ' + state.user +
+    (copySaved ? '' : '. Your lists are too big for this browser to keep an offline copy.');
 }
 
 // Adds a row for each of these items. Below an unfolded one come the items inside
@@ -1903,6 +1949,8 @@ function openImportForm() {
   importFile = '';
   importName = '';
   importKeep = null;
+  importReading++; // files that are still being read are for the last time
+  $('import-progress').hidden = true;
   $('import-text').value = '';
   $('import-file').value = '';
   $('import-name').value = '';
@@ -1919,7 +1967,8 @@ function importChanged() {
   $('import-text').disabled = isKeep; // a disabled box may stay empty
   $('import-name').disabled = isKeep;
   $('import-lists').hidden = !isKeep;
-  $('save-import').textContent = isKeep && importKeep.lists.length > 1 ? 'Create lists' : 'Create list';
+  $('import-all-row').hidden = !isKeep;
+  $('save-import').textContent = 'Create list';
   if (isKeep) {
     describeKeep();
     return;
@@ -1941,23 +1990,75 @@ function importChanged() {
   $('import-note').textContent = list.problem || (text ? note : '');
 }
 
-// Says what the notes from Google Keep would become, and what is left out.
-function describeKeep() {
-  const { lists, problem, pictures, trashed } = importKeep;
+// Makes a row with a checkbox for each note from Google Keep. Those that can't be
+// imported come first, and the rest is in the order of the alphabet.
+function showKeepNotes() {
+  const { notes } = importKeep;
+  // Number(true) is 1. toSorted leaves `notes` itself in the order that it had.
+  const sorted = notes.toSorted((a, b) =>
+    Number(b.problem !== '') - Number(a.problem !== '') || a.title.localeCompare(b.title));
   $('import-lists').replaceChildren();
-  for (const list of lists) {
+  for (const note of sorted) {
+    const box = document.createElement('input');
+    box.type = 'checkbox';
+    box.checked = note.isChosen;
+    box.disabled = note.problem !== '';
+    box.addEventListener('change', () => {
+      note.isChosen = box.checked;
+      describeKeep();
+    });
+    const small = document.createElement('small');
+    small.textContent = note.problem || (note.isNotes ? 'Note' : countOf(note.lines.length, 'item'));
+    const words = makeSpan('words');
+    words.append(note.title, small);
+    const label = document.createElement('label'); // a click on the words counts too
+    label.className = 'switch';
+    label.append(box, words);
     const row = document.createElement('li');
-    row.textContent = list.title + ' (' + countOf(list.lines.length, 'item') + ')';
+    row.append(label);
     $('import-lists').append(row);
   }
+}
+
+// Checks or unchecks all notes at once, except those that can't be imported.
+function chooseAllNotes() {
+  for (const note of importKeep.notes) {
+    note.isChosen = $('import-all').checked && !note.problem;
+  }
+  showKeepNotes();
+  describeKeep();
+}
+
+// Says what the checked notes would become, and what is left out.
+function describeKeep() {
+  const { notes, trashed, lostPictures } = importKeep;
+  const chosen = notes.filter((note) => note.isChosen);
+  const possible = notes.filter((note) => !note.problem);
+  const lists = keepLists(chosen);
+  $('import-all').checked = chosen.length > 0 && chosen.length === possible.length;
+  // A checkbox can also show a dash, for "some of them".
+  $('import-all').indeterminate = chosen.length > 0 && chosen.length < possible.length;
+  $('import-all').disabled = possible.length === 0;
+  $('import-all-text').textContent =
+    chosen.length.toLocaleString() + ' of ' + notes.length.toLocaleString() + ' notes checked';
+  $('save-import').textContent = lists.length > 1 ? 'Create lists' : 'Create list';
+
   const left = [];
+  let pictures = lostPictures;
+  for (const note of chosen) {
+    pictures += note.pictures;
+  }
   if (pictures > 0) {
     left.push(countOf(pictures, 'picture'));
   }
   if (trashed > 0) {
     left.push(countOf(trashed, 'note') + ' from the trash');
   }
-  $('import-note').textContent = problem || 'This makes ' + countOf(lists.length, 'list') + '.' +
+  if (possible.length < notes.length) {
+    left.push(countOf(notes.length - possible.length, 'note') + ' that can\u2019t be imported, at the top');
+  }
+  $('import-note').textContent = keepProblem(chosen) || 'This makes ' + countOf(lists.length, 'list') +
+    (lists.length > 1 ? ', together inside one called Google Keep.' : '.') +
     (left.length > 0 ? ' Left out: ' + left.join(' and ') + '.' : '');
 }
 
@@ -1974,19 +2075,36 @@ async function readImportFiles() {
   showProblem('');
   importKeep = null;
   importChanged();
+  importReading++;
+  const reading = importReading;
   const isKeep = files.some((file) => /\.(zip|json)$/i.test(file.name));
   if (!isKeep && files.length === 1) {
     await readTextFile(files[0]);
     return;
   }
   let problem = isKeep ? '' : 'one_file';
+  let keep = null;
   if (isKeep) {
+    // The page keeps running during each await, so it can draw the progress. But
+    // someone may also have chosen other files by then, or pressed Cancel.
+    const showProgress = (done, total) => {
+      if (reading === importReading) {
+        showReading(done, total);
+      }
+    };
     try {
-      const keep = readKeep(await keepNotes(files));
-      problem = keep.lists.length === 0 ? 'no_keep_notes' : '';
-      importKeep = problem ? null : keep;
+      keep = readKeep(await keepNotes(files, showProgress));
+      problem = keep.notes.length === 0 ? 'no_keep_notes' : '';
     } catch {
       problem = 'bad_zip';
+    }
+    if (reading !== importReading) {
+      return;
+    }
+    $('import-progress').hidden = true;
+    if (!problem) {
+      importKeep = keep;
+      showKeepNotes();
     }
   }
   if (problem) {
@@ -1994,6 +2112,14 @@ async function readImportFiles() {
     showProblem(problem);
   }
   importChanged();
+}
+
+function showReading(done, total) {
+  $('import-progress').hidden = false;
+  $('import-progress').max = total;
+  $('import-progress').value = done;
+  $('import-note').textContent =
+    'Reading ' + done.toLocaleString() + ' of ' + total.toLocaleString() + ' files.';
 }
 
 // Puts the text of a file in the box, where it can still be changed.
@@ -2032,7 +2158,7 @@ function saveImport() {
     $('import-name').focus();
     return;
   }
-  state.current = addImported(name, $('import-items').value, list.lines, {});
+  state.current = addImported(state.home, name, $('import-items').value, list.lines, {});
   importDone();
 }
 
@@ -2043,10 +2169,10 @@ function importDone() {
   window.scrollTo(0, 0);
 }
 
-// Makes the list and its items, and returns the id of the list. `setting` is the
-// whenDone for its items. `more` has other fields for the list, such as its color.
-function addImported(name, setting, lines, more) {
-  const list = newItem(state.home, name, 'none', setting);
+// Makes the list and its items, and returns the id of the list. `parent` is the id of
+// what the list goes in, and `setting` is the whenDone for its items. `more` has other fields for the list, such as its color.
+function addImported(parent, name, setting, lines, more) {
+  const list = newItem(parent, name, 'none', setting);
   change(list, more);
   state.items.push(list);
   const ids = []; // the id of the item made from each line
@@ -2085,14 +2211,17 @@ function addImported(name, setting, lines, more) {
 //
 // A note that isn't a checklist has "textContent" instead, with all of its text.
 
-// Finds the notes in the chosen files, and returns them as an array of objects.
-async function keepNotes(files) {
+// Finds the notes in the chosen files, and returns them as an array of objects. It
+// calls `showProgress` with the number of files read so far, and how many there are. A
+// function can be passed like any other value, like a function pointer in C.
+async function keepNotes(files, showProgress) {
   const texts = [];
-  for (const file of files) {
-    if (/\.zip$/i.test(file.name)) {
-      texts.push(...await unzip(file)); // adds every text in the array
-    } else if (/\.json$/i.test(file.name)) {
-      texts.push(await file.text());
+  for (let i = 0; i < files.length; i++) {
+    if (/\.zip$/i.test(files[i].name)) {
+      texts.push(...await unzip(files[i], showProgress)); // adds every text in the array
+    } else if (/\.json$/i.test(files[i].name)) {
+      showProgress(i, files.length);
+      texts.push(await files[i].text());
     }
   }
   const notes = [];
@@ -2111,79 +2240,157 @@ async function keepNotes(files) {
   return notes;
 }
 
+// Reads a part of a file, like fseek and then fread in C. A DataView reads numbers from
+// bytes, like casting a pointer.
+async function readBytes(file, start, end) {
+  return new DataView(await file.slice(start, end).arrayBuffer());
+}
+
 // Takes the text of every .json file out of a zip file.
 //
 // A zip file is read from its end. There is a small record, which says where the table
 // of contents starts and how many files it has. Each entry in that table says where its
-// file is. A DataView reads numbers from bytes, like casting a pointer in C. `true`
-// means that the lowest byte comes first.
-async function unzip(file) {
-  const bytes = new DataView(await file.arrayBuffer());
-  let end = bytes.byteLength - 22; // the size of the last record
-  while (bytes.getUint32(end, true) !== 0x06054b50) { // its first 4 bytes
+// file is. `true` means that the lowest byte of a number comes first.
+//
+// This never reads the whole zip file, because the pictures in it can make it bigger
+// than the memory of a phone.
+async function unzip(file, showProgress) {
+  // The record has 22 bytes. A comment of at most 65535 may come after it.
+  const last = await readBytes(file, Math.max(0, file.size - 22 - 65535), file.size);
+  let end = last.byteLength - 22;
+  while (last.getUint32(end, true) !== 0x06054b50) { // its first 4 bytes
     end--; // below 0, getUint32 throws an error
   }
-  const count = bytes.getUint16(end + 10, true);
-  let entry = bytes.getUint32(end + 16, true);
+  const count = last.getUint16(end + 10, true);
+  const tableSize = last.getUint32(end + 12, true);
+  const tableStart = last.getUint32(end + 16, true);
+  const table = await readBytes(file, tableStart, tableStart + tableSize);
+  let entry = 0; // where in the table the entry of the next file starts
   const texts = [];
   for (let i = 0; i < count; i++) {
-    const isPacked = bytes.getUint16(entry + 10, true) !== 0;
-    const size = bytes.getUint32(entry + 20, true);
-    const nameLength = bytes.getUint16(entry + 28, true);
-    const name = new TextDecoder().decode(new Uint8Array(bytes.buffer, entry + 46, nameLength));
+    const isPacked = table.getUint16(entry + 10, true) !== 0;
+    const size = table.getUint32(entry + 20, true);
+    const nameLength = table.getUint16(entry + 28, true);
+    const name = new TextDecoder().decode(new Uint8Array(table.buffer, entry + 46, nameLength));
     if (/\.json$/i.test(name)) {
-      // Right before the file, its name and some more are repeated.
-      const start = bytes.getUint32(entry + 42, true);
-      const data = start + 30 + bytes.getUint16(start + 26, true) + bytes.getUint16(start + 28, true);
+      showProgress(i, count);
+      // Right before the file are 30 bytes, and then its name and some more again.
+      const start = table.getUint32(entry + 42, true);
+      const before = await readBytes(file, start, start + 30);
+      const data = start + 30 + before.getUint16(26, true) + before.getUint16(28, true);
       let stream = file.slice(data, data + size).stream();
       if (isPacked) {
         stream = stream.pipeThrough(new DecompressionStream('deflate-raw'));
       }
       texts.push(await new Response(stream).text()); // reads the stream to its end
     }
-    entry += 46 + nameLength + bytes.getUint16(entry + 30, true) + bytes.getUint16(entry + 32, true);
+    entry += 46 + nameLength + table.getUint16(entry + 30, true) + table.getUint16(entry + 32, true);
   }
   return texts;
 }
 
-// Turns the notes into lists: one for each checklist, and one with all other notes. It
-// changes nothing yet. Each list has the same `lines` as in readList.
-function readKeep(notes) {
-  const lists = [];
-  const others = [];
-  let pictures = 0;
+// The items of a checklist, without the empty ones.
+function checklistLines(note) {
+  return note.listContent
+    .map((entry) => keepLine(entry.text, entry.isChecked))
+    .filter((line) => line.title);
+}
+
+// Finds out what each note can become. This changes nothing yet. It returns an object
+// with `trashed`, which counts the notes in the trash, `lostPictures`, which counts the
+// pictures of notes with nothing else in them, and `notes`, with for each other note:
+//   title     its title, or something to take its place
+//   isNotes   true if it stays one piece of text, false if it becomes a list
+//   lines     the items of that list, the same as in readList
+//   more      other fields, see addImported. The text of a note is in more.note
+//   pictures  how many it has
+//   problem   why it can't be imported, or ''
+//   isChosen  whether its checkbox is on
+function readKeep(files) {
+  const notes = [];
   let trashed = 0;
-  for (const note of notes) {
-    if (note.isTrashed) {
+  let lostPictures = 0;
+  for (const file of files) {
+    if (file.isTrashed) {
       trashed++;
       continue;
     }
-    pictures += (note.attachments || []).length;
-    if (note.listContent) {
-      const lines = note.listContent
-        .map((entry) => keepLine(entry.text, entry.isChecked))
-        .filter((line) => line.title); // without the empty ones
-      const title = keepLine(note.title, false).title || keepDate(note);
-      if (lines.length > 0) {
-        const more = keepFields(note);
-        more.note = missingLinks(note).join('\n');
-        lists.push({ title, lines, more, isNotes: false });
-      }
+    const list = file.listContent
+      ? { title: '', lines: checklistLines(file) }
+      : readWrittenList(file.textContent || '');
+    const note = { title: '', isNotes: !list, lines: [], more: keepFields(file) };
+    if (list) {
+      const ownTitle = keepLine(file.title, false).title;
+      note.lines = list.lines;
+      note.title = list.lines.length > 0 ? ownTitle || list.title || keepDate(file) : '';
+      // If the note has a title and its text starts with a heading, keep both.
+      note.more.note = [ownTitle ? list.title : '', ...missingLinks(file)].join('\n').trim();
     } else {
       // Without a title, the first line of the text takes its place.
-      const text = [note.title || '', note.textContent || '', ...missingLinks(note)].join('\n');
+      const text = [file.title || '', file.textContent || '', ...missingLinks(file)].join('\n');
       const line = keepLine(text, false);
-      line.more = keepFields(note);
-      line.dot = true;
-      if (line.title) {
-        others.push(line);
-      }
+      note.title = line.title;
+      note.more.note = line.note;
+    }
+    const pictures = (file.attachments || []).length;
+    if (!note.title) {
+      lostPictures += pictures; // it has no text at all
+    } else {
+      note.pictures = pictures;
+      note.problem = noteProblem(note);
+      note.isChosen = !note.problem;
+      notes.push(note);
     }
   }
-  if (others.length > 0) {
-    lists.push({ title: 'Google Keep notes', lines: others, more: {}, isNotes: true });
+  return { notes, trashed, lostPictures };
+}
+
+// Why this note can't be imported, or ''.
+function noteProblem(note) {
+  const texts = [note.more.note, ...note.lines.map((line) => line.note)];
+  const longest = Math.max(...texts.map((text) => text.length));
+  return longest > MAX_NOTE
+    ? 'Too long: ' + longest.toLocaleString() + ' characters. The most is ' + MAX_NOTE.toLocaleString() + '.'
+    : '';
+}
+
+// Turns the chosen notes into the lists to make: one for each checklist or text that is
+// written as a list, and one with all others. If there is only one other note, it needs
+// no list around it.
+function keepLists(chosen) {
+  const lists = chosen.filter((note) => !note.isNotes);
+  const others = chosen.filter((note) => note.isNotes);
+  if (others.length === 1) {
+    lists.push(others[0]);
+  } else if (others.length > 1) {
+    const lines = others.map((note) =>
+      ({ title: note.title, note: note.more.note, parent: -1, dot: true, box: '', more: note.more }));
+    lists.push({ title: 'Google Keep notes', isNotes: true, lines: lines, more: {} });
   }
-  return { lists, pictures, trashed, problem: keepProblem(lists) };
+  return lists;
+}
+
+// What an item in a list that someone typed starts with: a dash, star, plus or bullet, a
+// checkbox, or a number such as "2." or "2)". Without a space, a dash or star only counts
+// before a letter (\p{L}), because +1 612 is a phone number and -5 a temperature.
+const ITEM_MARK = /^\s*([-*+\u2022\u2013](\s+\S|\p{L})|\[[ xX]?\]|[\u2610\u2611\u2b1c\u25ef\u2705\u2714]|\d+[.)]\s)/u;
+
+// Reads the text of a note as a list, if more than half of its lines start with a mark.
+// Otherwise it returns null, and the text should stay in one piece. A few stars can also
+// mean favorites, so one mark isn't enough.
+function readWrittenList(text) {
+  const rows = text.split('\n').filter((row) => row.trim());
+  const marked = rows.filter((row) => ITEM_MARK.test(row)).length;
+  if (marked * 2 <= rows.length) {
+    return null;
+  }
+  // Write all marks in the way that readList knows. $1 is the part in round brackets.
+  const list = readList(rows.map((row) => row
+    .replace(/^(\s*)[-*+\u2022\u2013](\s+|(?=\p{L}))/u, '$1- ')
+    .replace(/^(\s*)[\u2610\u2b1c\u25ef]\ufe0f?\s*/, '$1[ ] ')
+    .replace(/^(\s*)[\u2611\u2705\u2714]\ufe0f?\s*/, '$1[x] ')).join('\n'));
+  // If a line is too long for an item, nothing gets lost in one piece of text.
+  return list.problem || list.lines.length === 0 ? null : list;
 }
 
 // Google's names for the colors of a note, and the nearest ones here.
@@ -2225,17 +2432,18 @@ function missingLinks(note) {
     .filter((url) => /^https?:/.test(url) && !(note.textContent || '').includes(url));
 }
 
-function keepProblem(lists) {
-  let count = 0;
-  for (const list of lists) {
-    count += list.lines.length;
-    const long = list.lines.find((line) => line.note.length > MAX_NOTE);
-    if (long) {
-      return '\u201c' + long.title + '\u201d is too long. A note can have ' + MAX_NOTE + ' characters.';
-    }
+// Why the checked notes can't be imported together, or ''.
+function keepProblem(chosen) {
+  if (chosen.length === 0) {
+    return 'Check at least one note to import.';
   }
-  return count > MAX_IMPORT
-    ? 'That is ' + count + ' items, and one import can take ' + MAX_IMPORT + '. Unpack the zip file, and choose some of the .json files at a time.'
+  let count = 0;
+  for (const note of chosen) {
+    count += note.lines.length + 1; // the list or note is an item too
+  }
+  return count > MAX_KEEP
+    ? 'That is ' + count.toLocaleString() + ' items, and one import can take ' + MAX_KEEP.toLocaleString() +
+      '. Uncheck some notes, and import those afterwards.'
     : '';
 }
 
@@ -2260,17 +2468,25 @@ function keepDate(note) {
 }
 
 function saveKeep() {
-  const { lists, problem } = importKeep;
-  if (problem) {
-    $('import-file').focus(); // the note below it says what is wrong
+  const chosen = importKeep.notes.filter((note) => note.isChosen);
+  if (keepProblem(chosen)) {
+    $('import-all').focus(); // the text above it says what is wrong
     return;
   }
+  const lists = keepLists(chosen);
+  // Several lists go inside one, so that hundreds of them don't bury the others, and
+  // all of them can be deleted at once.
+  let parent = state.home;
+  if (lists.length > 1) {
+    parent = addImported(state.home, 'Google Keep', 'none', [], {}); // an empty list
+  }
+  let made = '';
   // A new list goes above the others, so the last one is made first.
   for (const list of lists.toReversed()) {
     const setting = list.isNotes ? 'none' : $('import-items').value;
-    state.current = addImported(list.title, setting, list.lines, list.more);
+    made = addImported(parent, list.title, setting, list.lines, list.more);
   }
-  choosingList = lists.length > 1; // a phone then shows all lists
+  state.current = lists.length > 1 ? parent : made;
   importDone();
 }
 
@@ -2863,6 +3079,7 @@ $('import-list').addEventListener('click', openImportForm);
 $('cancel-import').addEventListener('click', closePanel);
 $('import-text').addEventListener('input', importChanged);
 $('import-file').addEventListener('change', readImportFiles);
+$('import-all').addEventListener('change', chooseAllNotes);
 $('import-form').addEventListener('submit', (event) => {
   event.preventDefault();
   saveImport();
@@ -2930,6 +3147,16 @@ function syncIfVisible() {
   }
 }
 window.addEventListener('online', sync);
+
+// Closing the page is safe while this browser has a copy of what still has to be sent:
+// it is sent next time. Without a copy, the browser asks first. It has its own words for
+// that. Safari on a phone never asks.
+function warnBeforeLeaving(event) {
+  if (!copySaved && hasUnsent()) {
+    event.preventDefault();
+  }
+}
+window.addEventListener('beforeunload', warnBeforeLeaving);
 document.addEventListener('visibilitychange', syncIfVisible);
 document.addEventListener('visibilitychange', checkStream);
 setInterval(syncIfVisible, SYNC_EVERY_MS);
