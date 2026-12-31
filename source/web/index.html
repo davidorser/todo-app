@@ -17,6 +17,12 @@
 </head>
 
 <body>
+  <!-- Shows while a big import is on its way to the server, see showSending. -->
+  <div id="sending" hidden>
+    <span id="sending-text"></span>
+    <progress id="sending-bar" aria-labelledby="sending-text"></progress>
+  </div>
+
   <main>
     <!-- On a wide screen this is a column on the left. On a phone it is a screen
          of its own, which the "All lists" button opens. See style.css. -->
@@ -136,6 +142,7 @@
         <textarea id="import-text" class="typed" rows="10" autocapitalize="sentences" required></textarea>
         <label for="import-file">Text file, or zip file from Google Keep</label>
         <input id="import-file" type="file" multiple accept=".txt,.md,.zip,.json,text/plain,text/markdown,application/zip,application/json">
+        <progress id="import-progress" aria-label="Reading the files" hidden></progress>
         <p id="import-note" class="note" role="status"></p>
         <ul id="import-lists" aria-label="Lists that this makes" hidden></ul>
         <details class="typed">

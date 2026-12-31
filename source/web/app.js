@@ -21,6 +21,7 @@ const MAX_SEND = 700000; // the same in characters, see maxBody in server.go
 const MAX_TITLE = 500; // the longest title the server takes, see items.go
 const MAX_NOTE = 10000; // the longest note, also in index.html
 const MAX_IMPORT = 1000; // the most items in one imported list
+const MAX_KEEP = 25000; // the most items in one import from Google Keep
 const MAX_IMPORT_DEPTH = 40; // a little less than maxDepth in items.go
 
 // The colors and icons to choose from. The server stores the word or the emoji and
@@ -83,11 +84,14 @@ let foundText = ''; // what that search was for
 let waiting = 0; // how many lists others have shared with us that we haven't added
 let importFile = ''; // the name of the file that was chosen for an import, or ''
 let importKeep = null; // what readKeep made of the chosen files, if they are from Google Keep
+let importReading = 0; // counts how often files were chosen, see readImportFiles
 let importName = ''; // the list name that the page filled in by itself, or ''
 let listToShow = ''; // the id of a list to show as soon as the server has sent it
 let undoSteps = []; // what Undo has to put back, see offerUndo
 let undoShow = ''; // the id of an item that Undo should open again, or ''
 let undoTimer = 0;
+let copySaved = true; // the last saveState worked, so this browser has everything
+let sendTotal = 0; // how many items there were to send, for the progress bar, or 0
 let syncTimer = 0;
 let syncing = false; // a request is on its way
 let syncAgain = false; // something changed while it was
@@ -195,8 +199,11 @@ function addOldItem(saved, old, fields) {
 function saveState() {
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    copySaved = true;
   } catch {
-    // The server still has the list. Only the offline copy is missing.
+    // Browsers keep about 5 million characters for a page. The server still has the
+    // list. Only the offline copy is missing, see savedText and warnBeforeLeaving.
+    copySaved = false;
   }
 }
 
@@ -284,8 +291,21 @@ function copyOf(item) {
   return { ...item, unsent: { ...item.unsent } };
 }
 
+// Drawing one list looks up thousands of items. Searching the whole array each time
+// is slow when there are many, so this keeps a Map from the last call. Items are only
+// ever added to the array, or it is replaced by a new one. So the Map is still right if
+// it was made from the same array with the same length.
+let foundIn = null; // the array that the Map was made from
+let foundCount = 0; // its length at that time
+let foundById = new Map();
+
 function findItem(id) {
-  return state.items.find((item) => item.id === id);
+  if (foundIn !== state.items || foundCount !== state.items.length) {
+    foundIn = state.items; // only copies the pointer, not the array
+    foundCount = state.items.length;
+    foundById = itemsById();
+  }
+  return foundById.get(id);
 }
 
 // ---- The tree ----
@@ -476,9 +496,9 @@ async function ask(action, body) {
   }
 }
 
-function syncSoon() {
+function syncSoon(delay = SYNC_DELAY_MS) { // a default value, as in C++
   clearTimeout(syncTimer);
-  syncTimer = setTimeout(sync, SYNC_DELAY_MS);
+  syncTimer = setTimeout(sync, delay);
 }
 
 // Sends our changes and gets everyone else's.
@@ -532,11 +552,30 @@ async function sync() {
     showProblem(reply.error);
   }
 
+  showSending(); // even if redraw has to wait
   redraw();
   checkStream();
-  if (syncAgain || (!reply.error && (hasUnsent() || missed > state.rev))) {
+  if (sent.length > 0 && !reply.error && hasUnsent()) {
+    syncSoon(0); // a big import takes many requests, so don't pause between them
+  } else if (syncAgain || (!reply.error && (hasUnsent() || missed > state.rev))) {
     syncSoon();
   }
+}
+
+// Shows how much of a big import has reached the server. Anything that fits in one
+// request is too quick for a progress bar.
+function showSending() {
+  const left = state.items.filter(isUnsent).length;
+  sendTotal = left === 0 ? 0 : Math.max(sendTotal, left);
+  const signedIn = Boolean(state.user && !needsSignIn);
+  $('sending').hidden = !signedIn || sendTotal <= MAX_CHANGES;
+  const sent = sendTotal - left;
+  $('sending-bar').max = sendTotal || 1; // the browser draws value / max
+  $('sending-bar').value = sent;
+  // toLocaleString writes 9173 as 9,173, or as the browser's language has it.
+  $('sending-text').textContent = offline
+    ? 'No connection. ' + left.toLocaleString() + ' items still have to be saved.'
+    : 'Saving ' + sent.toLocaleString() + ' of ' + sendTotal.toLocaleString() + ' items. Keep this page open.';
 }
 
 // Keeps a connection to the server open while the page is showing. On it the server
@@ -730,6 +769,7 @@ function setHome(id) {
 // Redraws everything from `state`. Nothing else decides what the lists show.
 function render() {
   redrawLater = false;
+  showSending();
   const signedIn = Boolean(state.user && !needsSignIn);
   if (panel === 'share' && !findShown(panelItemId)) {
     panel = ''; // the list was deleted, or isn't shared with us any more
@@ -1037,10 +1077,16 @@ function savedText() {
   if (outdated) {
     return 'There is a new version of this app. Reload the page to use it.';
   }
-  if (offline) {
-    return hasUnsent() ? 'Offline. Your changes will be sent later.' : 'Offline.';
+  if (offline && hasUnsent()) {
+    return copySaved
+      ? 'Offline. Your changes will be sent later.'
+      : 'Offline. Keep this page open, or your last changes are lost.';
   }
-  return hasUnsent() ? 'Saving\u2026' : 'Saved. Signed in as ' + state.user;
+  if (offline) {
+    return 'Offline.';
+  }
+  return hasUnsent() ? 'Saving\u2026' : 'Saved. Signed in as ' + state.user +
+    (copySaved ? '' : '. Your lists are too big for this browser to keep an offline copy.');
 }
 
 // Adds a row for each of these items. Below an unfolded one come the items inside
@@ -1903,6 +1949,8 @@ function openImportForm() {
   importFile = '';
   importName = '';
   importKeep = null;
+  importReading++; // files that are still being read are for the last time
+  $('import-progress').hidden = true;
   $('import-text').value = '';
   $('import-file').value = '';
   $('import-name').value = '';
@@ -1974,26 +2022,48 @@ async function readImportFiles() {
   showProblem('');
   importKeep = null;
   importChanged();
+  importReading++;
+  const reading = importReading;
   const isKeep = files.some((file) => /\.(zip|json)$/i.test(file.name));
   if (!isKeep && files.length === 1) {
     await readTextFile(files[0]);
     return;
   }
   let problem = isKeep ? '' : 'one_file';
+  let keep = null;
   if (isKeep) {
+    // The page keeps running during each await, so it can draw the progress. But
+    // someone may also have chosen other files by then, or pressed Cancel.
+    const showProgress = (done, total) => {
+      if (reading === importReading) {
+        showReading(done, total);
+      }
+    };
     try {
-      const keep = readKeep(await keepNotes(files));
+      keep = readKeep(await keepNotes(files, showProgress));
       problem = keep.lists.length === 0 ? 'no_keep_notes' : '';
-      importKeep = problem ? null : keep;
     } catch {
       problem = 'bad_zip';
     }
+    if (reading !== importReading) {
+      return;
+    }
+    $('import-progress').hidden = true;
+    importKeep = problem ? null : keep;
   }
   if (problem) {
     $('import-file').value = '';
     showProblem(problem);
   }
   importChanged();
+}
+
+function showReading(done, total) {
+  $('import-progress').hidden = false;
+  $('import-progress').max = total;
+  $('import-progress').value = done;
+  $('import-note').textContent =
+    'Reading ' + done.toLocaleString() + ' of ' + total.toLocaleString() + ' files.';
 }
 
 // Puts the text of a file in the box, where it can still be changed.
@@ -2085,14 +2155,17 @@ function addImported(name, setting, lines, more) {
 //
 // A note that isn't a checklist has "textContent" instead, with all of its text.
 
-// Finds the notes in the chosen files, and returns them as an array of objects.
-async function keepNotes(files) {
+// Finds the notes in the chosen files, and returns them as an array of objects. It
+// calls `showProgress` with the number of files read so far, and how many there are. A
+// function can be passed like any other value, like a function pointer in C.
+async function keepNotes(files, showProgress) {
   const texts = [];
-  for (const file of files) {
-    if (/\.zip$/i.test(file.name)) {
-      texts.push(...await unzip(file)); // adds every text in the array
-    } else if (/\.json$/i.test(file.name)) {
-      texts.push(await file.text());
+  for (let i = 0; i < files.length; i++) {
+    if (/\.zip$/i.test(files[i].name)) {
+      texts.push(...await unzip(files[i], showProgress)); // adds every text in the array
+    } else if (/\.json$/i.test(files[i].name)) {
+      showProgress(i, files.length);
+      texts.push(await files[i].text());
     }
   }
   const notes = [];
@@ -2111,37 +2184,51 @@ async function keepNotes(files) {
   return notes;
 }
 
+// Reads a part of a file, like fseek and then fread in C. A DataView reads numbers from
+// bytes, like casting a pointer.
+async function readBytes(file, start, end) {
+  return new DataView(await file.slice(start, end).arrayBuffer());
+}
+
 // Takes the text of every .json file out of a zip file.
 //
 // A zip file is read from its end. There is a small record, which says where the table
 // of contents starts and how many files it has. Each entry in that table says where its
-// file is. A DataView reads numbers from bytes, like casting a pointer in C. `true`
-// means that the lowest byte comes first.
-async function unzip(file) {
-  const bytes = new DataView(await file.arrayBuffer());
-  let end = bytes.byteLength - 22; // the size of the last record
-  while (bytes.getUint32(end, true) !== 0x06054b50) { // its first 4 bytes
+// file is. `true` means that the lowest byte of a number comes first.
+//
+// This never reads the whole zip file, because the pictures in it can make it bigger
+// than the memory of a phone.
+async function unzip(file, showProgress) {
+  // The record has 22 bytes. A comment of at most 65535 may come after it.
+  const last = await readBytes(file, Math.max(0, file.size - 22 - 65535), file.size);
+  let end = last.byteLength - 22;
+  while (last.getUint32(end, true) !== 0x06054b50) { // its first 4 bytes
     end--; // below 0, getUint32 throws an error
   }
-  const count = bytes.getUint16(end + 10, true);
-  let entry = bytes.getUint32(end + 16, true);
+  const count = last.getUint16(end + 10, true);
+  const tableSize = last.getUint32(end + 12, true);
+  const tableStart = last.getUint32(end + 16, true);
+  const table = await readBytes(file, tableStart, tableStart + tableSize);
+  let entry = 0; // where in the table the entry of the next file starts
   const texts = [];
   for (let i = 0; i < count; i++) {
-    const isPacked = bytes.getUint16(entry + 10, true) !== 0;
-    const size = bytes.getUint32(entry + 20, true);
-    const nameLength = bytes.getUint16(entry + 28, true);
-    const name = new TextDecoder().decode(new Uint8Array(bytes.buffer, entry + 46, nameLength));
+    const isPacked = table.getUint16(entry + 10, true) !== 0;
+    const size = table.getUint32(entry + 20, true);
+    const nameLength = table.getUint16(entry + 28, true);
+    const name = new TextDecoder().decode(new Uint8Array(table.buffer, entry + 46, nameLength));
     if (/\.json$/i.test(name)) {
-      // Right before the file, its name and some more are repeated.
-      const start = bytes.getUint32(entry + 42, true);
-      const data = start + 30 + bytes.getUint16(start + 26, true) + bytes.getUint16(start + 28, true);
+      showProgress(i, count);
+      // Right before the file are 30 bytes, and then its name and some more again.
+      const start = table.getUint32(entry + 42, true);
+      const before = await readBytes(file, start, start + 30);
+      const data = start + 30 + before.getUint16(26, true) + before.getUint16(28, true);
       let stream = file.slice(data, data + size).stream();
       if (isPacked) {
         stream = stream.pipeThrough(new DecompressionStream('deflate-raw'));
       }
       texts.push(await new Response(stream).text()); // reads the stream to its end
     }
-    entry += 46 + nameLength + bytes.getUint16(entry + 30, true) + bytes.getUint16(entry + 32, true);
+    entry += 46 + nameLength + table.getUint16(entry + 30, true) + table.getUint16(entry + 32, true);
   }
   return texts;
 }
@@ -2234,8 +2321,8 @@ function keepProblem(lists) {
       return '\u201c' + long.title + '\u201d is too long. A note can have ' + MAX_NOTE + ' characters.';
     }
   }
-  return count > MAX_IMPORT
-    ? 'That is ' + count + ' items, and one import can take ' + MAX_IMPORT + '. Unpack the zip file, and choose some of the .json files at a time.'
+  return count > MAX_KEEP
+    ? 'That is ' + count + ' items, and one import can take ' + MAX_KEEP + '. Unpack the zip file, and choose some of the .json files at a time.'
     : '';
 }
 
@@ -2930,6 +3017,16 @@ function syncIfVisible() {
   }
 }
 window.addEventListener('online', sync);
+
+// Closing the page is safe while this browser has a copy of what still has to be sent:
+// it is sent next time. Without a copy, the browser asks first. It has its own words for
+// that. Safari on a phone never asks.
+function warnBeforeLeaving(event) {
+  if (!copySaved && hasUnsent()) {
+    event.preventDefault();
+  }
+}
+window.addEventListener('beforeunload', warnBeforeLeaving);
 document.addEventListener('visibilitychange', syncIfVisible);
 document.addEventListener('visibilitychange', checkStream);
 setInterval(syncIfVisible, SYNC_EVERY_MS);

@@ -48,6 +48,7 @@ Google packs all your notes into one zip file.
 5. Download the zip file with the link in that email. The link works for about a week. You don't have to unpack the file.
 6. In this app, press **Import** and choose the zip file. The page shows which lists you will get.
 7. Choose what happens [when items are checked off](#when-checked-off), and press **Create lists**.
+8. A bar at the top shows how many items are saved on the server. Keep the page open until it is gone. If the connection fails, it goes on when the connection is back.
 
 **What it becomes**
 
@@ -111,7 +112,8 @@ The **Google Keep notes** list never has checkboxes. You can change all of this 
 | The page says | What to do |
 |---|---|
 | "That is 1200 items, and one list can take 1000" | Import the list in two parts |
-| "That is 1200 items, and one import can take 1000" | Unpack the zip file from Google, and choose some of the `.json` files at a time |
+| "That is 30000 items, and one import can take 25000" | Unpack the zip file from Google, and choose some of the `.json` files at a time. Every line of a checklist counts as an item |
+| "Your lists are too big for this browser to keep an offline copy" | Everything is saved on the server, and the app works as long as there is a connection. Without one, keep the page open until your changes are saved |
 | "Line 12 is too long" | An item can have 500 characters. Split that line in the box |
 | "The note of ... is too long", or "... is too long" | A note can have 10,000 characters. Shorten it in the box. For Google Keep, shorten it there and export again, or leave out its `.json` file |
 | "There are no Google Keep notes in there" | Choose the zip file from Google Takeout, and check that **Keep** was selected there |
