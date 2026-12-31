@@ -18,7 +18,7 @@ One Go program serves a javascript web page, handles sign-in and keeps everyone'
 Useful Files:
 | File | Description |
 |---|---|
-| [IMPORT_INSTRUCTIONS.md](IMPORT_INSTRUCTIONS.md) | User instructions to bring over lists from Microsoft To Do, Google Keep or a text file |
+| [IMPORT_INSTRUCTIONS.md](IMPORT_INSTRUCTIONS.md) | User instructions to bring over lists from Microsoft To Do, Google Keep or text |
 | [DOCKER.md](DOCKER.md) | Install and update it with Docker. Start here. |
 | [source/INSTALL.md](source/INSTALL.md) | Install it without Docker: download Go, build the app and start it |
 | [CHANGELOG.md](CHANGELOG.md) | What changed in each version |
