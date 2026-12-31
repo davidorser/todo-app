@@ -53,7 +53,9 @@ Google packs all your notes into one zip file.
 **What it becomes**
 
 * Each checklist becomes a list, with its checked items checked off. If it has no name, it gets the date it was made.
-* All other notes go together in one list, **Google Keep notes**. A note without a title gets its first line as the title.
+* All other notes go together in one list, **Google Keep notes**. A note without a title gets its first line as the title. If there is only one such note, it has no list around it.
+  * The text of a note stays one text. If you want its lines as separate items, paste the text into the big box on the **Import** page.
+* If that makes more than one list, they all go inside a list called **Google Keep**. To move one out, choose another place in its **Settings**. To undo the whole import, delete **Google Keep**.
 * An item of several lines gets the first line as its title, and the rest as its note.
 * Each list or note keeps its color, or the nearest one that this app has.
 * The address of a web page that was saved with a note goes at the end of the note.

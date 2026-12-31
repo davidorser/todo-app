@@ -16,12 +16,14 @@ The number in brackets is the git commit where that version ends. The newest ver
 **Changed**
 
 - One import from Google Keep can have 25,000 items. It was 1,000, which 1,500 notes would always go over. Every line of a checklist counts as an item. Pasted text and text files can still have 1,000.
+- The lists from one import from Google Keep go together inside a list called **Google Keep**. With hundreds of checklists, your own lists would be hard to find between them. It also means that you can delete the whole import at once. A single list still goes straight into your lists.
 - A big import is saved more than twice as fast, because the page no longer pauses between requests. In a test, 9,000 items took 7 seconds instead of 19.
 - **Import** reads only the notes from the zip file, and skips over the pictures. Before, it loaded the whole file into memory, which could be too much for a phone.
 
 **Fixed**
 
 - A list with hundreds of items was slow to open when there were thousands of items in all. In a test with a slowed-down browser, a list of 750 notes took 2.7 seconds. Now it takes about 0.1.
+- If you import only one text note from Google Keep, it no longer gets a **Google Keep notes** list around it. It has its own place in your lists, with its text as the note.
 
 **Before you update**
 

@@ -1995,7 +1995,8 @@ function describeKeep() {
   $('import-lists').replaceChildren();
   for (const list of lists) {
     const row = document.createElement('li');
-    row.textContent = list.title + ' (' + countOf(list.lines.length, 'item') + ')';
+    const size = list.lines.length > 0 ? countOf(list.lines.length, 'item') : 'a note';
+    row.textContent = list.title + ' (' + size + ')';
     $('import-lists').append(row);
   }
   const left = [];
@@ -2005,7 +2006,8 @@ function describeKeep() {
   if (trashed > 0) {
     left.push(countOf(trashed, 'note') + ' from the trash');
   }
-  $('import-note').textContent = problem || 'This makes ' + countOf(lists.length, 'list') + '.' +
+  $('import-note').textContent = problem || 'This makes ' + countOf(lists.length, 'list') +
+    (lists.length > 1 ? ', together inside one called Google Keep.' : '.') +
     (left.length > 0 ? ' Left out: ' + left.join(' and ') + '.' : '');
 }
 
@@ -2102,7 +2104,7 @@ function saveImport() {
     $('import-name').focus();
     return;
   }
-  state.current = addImported(name, $('import-items').value, list.lines, {});
+  state.current = addImported(state.home, name, $('import-items').value, list.lines, {});
   importDone();
 }
 
@@ -2113,10 +2115,10 @@ function importDone() {
   window.scrollTo(0, 0);
 }
 
-// Makes the list and its items, and returns the id of the list. `setting` is the
-// whenDone for its items. `more` has other fields for the list, such as its color.
-function addImported(name, setting, lines, more) {
-  const list = newItem(state.home, name, 'none', setting);
+// Makes the list and its items, and returns the id of the list. `parent` is the id of
+// what the list goes in, and `setting` is the whenDone for its items. `more` has other fields for the list, such as its color.
+function addImported(parent, name, setting, lines, more) {
+  const list = newItem(parent, name, 'none', setting);
   change(list, more);
   state.items.push(list);
   const ids = []; // the id of the item made from each line
@@ -2233,8 +2235,8 @@ async function unzip(file, showProgress) {
   return texts;
 }
 
-// Turns the notes into lists: one for each checklist, and one with all other notes. It
-// changes nothing yet. Each list has the same `lines` as in readList.
+// Turns the notes into lists: one for each checklist, and one with all other notes. If
+// there is only one other note, it needs no list around it. This changes nothing yet. Each list has the same `lines` as in readList.
 function readKeep(notes) {
   const lists = [];
   const others = [];
@@ -2267,7 +2269,10 @@ function readKeep(notes) {
       }
     }
   }
-  if (others.length > 0) {
+  if (others.length === 1) {
+    const { title, note, more } = others[0];
+    lists.push({ title, lines: [], more: { ...more, note }, isNotes: true });
+  } else if (others.length > 1) {
     lists.push({ title: 'Google Keep notes', lines: others, more: {}, isNotes: true });
   }
   return { lists, pictures, trashed, problem: keepProblem(lists) };
@@ -2316,7 +2321,9 @@ function keepProblem(lists) {
   let count = 0;
   for (const list of lists) {
     count += list.lines.length;
-    const long = list.lines.find((line) => line.note.length > MAX_NOTE);
+    // The list can have a note of its own, which is in `more`.
+    const all = [{ title: list.title, note: list.more.note || '' }, ...list.lines];
+    const long = all.find((line) => line.note.length > MAX_NOTE);
     if (long) {
       return '\u201c' + long.title + '\u201d is too long. A note can have ' + MAX_NOTE + ' characters.';
     }
@@ -2352,12 +2359,19 @@ function saveKeep() {
     $('import-file').focus(); // the note below it says what is wrong
     return;
   }
+  // Several lists go inside one, so that hundreds of them don't bury the others, and
+  // all of them can be deleted at once.
+  let parent = state.home;
+  if (lists.length > 1) {
+    parent = addImported(state.home, 'Google Keep', 'none', [], {}); // an empty list
+  }
+  let made = '';
   // A new list goes above the others, so the last one is made first.
   for (const list of lists.toReversed()) {
     const setting = list.isNotes ? 'none' : $('import-items').value;
-    state.current = addImported(list.title, setting, list.lines, list.more);
+    made = addImported(parent, list.title, setting, list.lines, list.more);
   }
-  choosingList = lists.length > 1; // a phone then shows all lists
+  state.current = lists.length > 1 ? parent : made;
   importDone();
 }
 
