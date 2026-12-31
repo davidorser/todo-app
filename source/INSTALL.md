@@ -1,28 +1,52 @@
 # To-Do: install guide
 
-The app is one program for Linux. It serves the web pages, handles sign-in and keeps everyone's lists in one SQLite file. It needs no other software: no Apache, PHP, Python or packages.
+The app is one program for Linux. It serves the web pages, handles sign-in and keeps everyone's lists in one SQLite file. Once it is built it needs no other software: no Apache, PHP, Python or packages.
 
-## Run it without administrator rights
+This guide starts with a server that has nothing on it yet, and builds the app from its source code. To use Docker instead, follow [DOCKER.md](../DOCKER.md).
 
-Everything here is done from your own account on the server. No `sudo` is needed.
+## Install it from source
 
-**1. Unpack it in your home folder.** Most servers use the `amd64` file. If `uname -m` prints `aarch64`, use the `arm64` file instead.
+Everything here is done from your own account on the server, without `sudo`. You need `git`, `curl` and about 1 GB of free disk space. If `git` or `curl` is missing, installing it is the one step that needs an administrator. On Debian or Ubuntu that is `sudo apt install git curl`.
+
+**1. Download Go,** the compiler. If `go version` already prints 1.27 or newer, skip this step, and type `go` wherever this guide has `~/.local/go/bin/go`.
 
 ```
 cd ~
-tar -xzf todo-linux-amd64.tar.gz
-cd todo
+curl -fLO https://go.dev/dl/go1.27.5.linux-amd64.tar.gz
+mkdir -p ~/.local
+tar -C ~/.local -xzf go1.27.5.linux-amd64.tar.gz
+~/.local/go/bin/go version
 ```
 
-**2. Start it.**
+The last line should print `go version go1.27.5 linux/amd64`.
+
+- **Which file:** most servers use the `amd64` file. If `uname -m` prints `aarch64`, as on a Raspberry Pi with a 64-bit system, write `arm64` instead of `amd64` in both file names.
+- **Newer versions** are on [go.dev/dl](https://go.dev/dl/). Any from 1.27 on will do.
+- **Why `~/.local`:** Go's own instructions use `/usr/local`, which needs `sudo`. Don't unpack it straight into your home folder. That would make `~/go`, the folder where Go keeps the libraries it downloads.
+
+**2. Download the app and build it.**
 
 ```
+git clone https://github.com/davidorser/todo-app.git ~/todo
+cd ~/todo/source
+CGO_ENABLED=0 ~/.local/go/bin/go build -o ../todo .
+```
+
+The first build also downloads the libraries, and can take a few minutes on a small server. It prints nothing more when it is done. The result is one file, `~/todo/todo`.
+
+If you know C: `go build` does the work of `make`, the compiler and the linker. The `.` means "the program in this folder", so there is no makefile that lists the files. `-o` names the result, as in `gcc`. `CGO_ENABLED=0` leaves out C code, so you need no C compiler, and the program needs no system libraries.
+
+**3. Start it.**
+
+```
+cd ~/todo
 nohup ./todo serve >/dev/null 2>>todo.log &
+cat todo.log
 ```
 
-It keeps running after you log out. Messages go to `todo.log`. The first start also makes `users.txt`.
+The log should say `Running on port 8080`. If it is still empty, wait a second and run `cat todo.log` again. The app keeps running after you log out. The first start also makes `users.txt` and the `data` folder, which holds the lists.
 
-**3. List who may use it.** Open `users.txt` in any text editor and add one name on each line. After a name you can put a one-time setup code, without spaces:
+**4. List who may use it.** Open `~/todo/users.txt` in any text editor and add one name on each line. After a name you can put a one-time setup code, without spaces:
 
 ```
 sam    maple-river-4827
@@ -31,7 +55,7 @@ ann    copper-lamp-9035
 
 Make up your own codes. Changes take effect as soon as you save the file.
 
-**4. Open it.** Go to `http://your-server:8080/` and press **First time here?** to enter your setup code and choose a password.
+**5. Open it.** Go to `http://your-server:8080/` and press **First time here?** to enter your setup code and choose a password.
 
 Without HTTPS, passwords and lists cross the network unencrypted. Until you set up HTTPS, use a password you use nowhere else, or use the private connection below.
 
@@ -55,15 +79,33 @@ Without HTTPS, passwords and lists cross the network unencrypted. Until you set 
 
 ## Stop, update and back up
 
+Run these in the `~/todo` folder.
+
 - **Stop:** `./todo stop`
-- **Update:** run the two commands below from your home folder, then start it again as in step 2. Your `users.txt` and lists are kept.
+- **Start:** the same command as in step 3.
+- **Back up:** `./todo backup my-backup.sqlite3`. This is safe while the app is running. Each backup needs a new file name. To restore, stop the app, copy that file over `data/todo.sqlite3`, and start again.
 
-  ```
-  ~/todo/todo stop
-  tar -xzf todo-linux-amd64.tar.gz
-  ```
+**Update:** make a backup first, then download and build the newest version. The app keeps running while you do this.
 
-- **Back up:** `./todo backup my-backup.sqlite3`. This is safe while the app is running. To restore, stop the app, copy that file over `data/todo.sqlite3`, and start again.
+```
+cd ~/todo
+./todo backup before-update-$(date +%Y%m%d-%H%M%S).sqlite3
+git pull --ff-only
+cd source
+CGO_ENABLED=0 ~/.local/go/bin/go build -o ../todo .
+```
+
+If that worked, restart the app. Your `users.txt` and lists are kept.
+
+```
+cd ~/todo
+./todo stop
+nohup ./todo serve >/dev/null 2>>todo.log &
+```
+
+If you start the app with other settings after `serve`, use them here too. The [changelog](../CHANGELOG.md) says what is new, and what to know before you update.
+
+**Update Go:** you normally don't have to. If the app ever needs a newer Go, the build downloads it by itself. To replace it anyway, delete the old one with `rm -rf ~/.local/go`, then do step 1 again with the new version number. Go doesn't work properly if you unpack one version over another.
 
 ## Optional: start again after a reboot or crash
 
@@ -110,6 +152,6 @@ This needs HTTPS.
 - Android: in Chrome, the menu, then Install app or Add to Home screen.
 - Computer: in Chrome or Edge, the install icon in the address bar.
 
-## Build it yourself
+## Look at the code
 
-With Go 1.27 or newer, in the source folder: `CGO_ENABLED=0 go build -o todo .` The source folder also has `WALKTHROUGH.md`, a tour of the code.
+[WALKTHROUGH.md](WALKTHROUGH.md) is a tour of the code, with a few small changes to try.

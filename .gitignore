@@ -11,5 +11,6 @@ users.txt
 *.pem
 
 # Made by building or running the app
+/todo
 /source/todo
 *.log

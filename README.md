@@ -26,7 +26,7 @@ Useful Files:
 | [compose.yaml](compose.yaml) | How Docker runs it: port, folder and user |
 | [source](source) | The Go and JavaScript code, and the `Dockerfile` that packs it |
 | [source/WALKTHROUGH.md](source/WALKTHROUGH.md) | A tour of the code for a C or C++ programmer |
-| [source/INSTALL.md](source/INSTALL.md) | Run it without Docker or administrator rights |
+| [source/INSTALL.md](source/INSTALL.md) | Install it without Docker: download Go, build the app and start it |
 
 ## Import Feature
 
@@ -40,7 +40,7 @@ Useful Files:
 
 ## Build it
 
-`INSTALL.md` starts from a ready-made program, which isn't in this repository. To make it yourself with Go 1.27 or newer, run this in the `source` folder, then continue from step 2 of that guide:
+With Go 1.27 or newer, run this in the `source` folder. [source/INSTALL.md](source/INSTALL.md) has every step, from downloading Go to signing in.
 
 ```
 CGO_ENABLED=0 go build -o todo .
