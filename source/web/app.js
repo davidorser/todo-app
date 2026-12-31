@@ -2235,8 +2235,16 @@ async function unzip(file, showProgress) {
   return texts;
 }
 
-// Turns the notes into lists: one for each checklist, and one with all other notes. If
-// there is only one other note, it needs no list around it. This changes nothing yet. Each list has the same `lines` as in readList.
+// The items of a checklist, without the empty ones.
+function checklistLines(note) {
+  return note.listContent
+    .map((entry) => keepLine(entry.text, entry.isChecked))
+    .filter((line) => line.title);
+}
+
+// Turns the notes into lists: one for each checklist, one for each text that is written
+// as a list, and one with all other notes. If there is only one other note, it needs no
+// list around it. This changes nothing yet. Each list has the same `lines` as in readList.
 function readKeep(notes) {
   const lists = [];
   const others = [];
@@ -2248,15 +2256,17 @@ function readKeep(notes) {
       continue;
     }
     pictures += (note.attachments || []).length;
-    if (note.listContent) {
-      const lines = note.listContent
-        .map((entry) => keepLine(entry.text, entry.isChecked))
-        .filter((line) => line.title); // without the empty ones
-      const title = keepLine(note.title, false).title || keepDate(note);
-      if (lines.length > 0) {
-        const more = keepFields(note);
-        more.note = missingLinks(note).join('\n');
-        lists.push({ title, lines, more, isNotes: false });
+    const list = note.listContent
+      ? { title: '', lines: checklistLines(note) }
+      : readWrittenList(note.textContent || '');
+    if (list) {
+      const ownTitle = keepLine(note.title, false).title;
+      const more = keepFields(note);
+      // If the note has a title and its text starts with a heading, keep both.
+      more.note = [ownTitle ? list.title : '', ...missingLinks(note)].join('\n').trim();
+      if (list.lines.length > 0) {
+        const title = ownTitle || list.title || keepDate(note);
+        lists.push({ title, lines: list.lines, more, isNotes: false });
       }
     } else {
       // Without a title, the first line of the text takes its place.
@@ -2276,6 +2286,29 @@ function readKeep(notes) {
     lists.push({ title: 'Google Keep notes', lines: others, more: {}, isNotes: true });
   }
   return { lists, pictures, trashed, problem: keepProblem(lists) };
+}
+
+// What an item in a list that someone typed starts with: a dash, star, plus or bullet, a
+// checkbox, or a number such as "2." or "2)". Without a space, a dash or star only counts
+// before a letter (\p{L}), because +1 612 is a phone number and -5 a temperature.
+const ITEM_MARK = /^\s*([-*+\u2022\u2013](\s+\S|\p{L})|\[[ xX]?\]|[\u2610\u2611\u2b1c\u25ef\u2705\u2714]|\d+[.)]\s)/u;
+
+// Reads the text of a note as a list, if more than half of its lines start with a mark.
+// Otherwise it returns null, and the text should stay in one piece. A few stars can also
+// mean favorites, so one mark isn't enough.
+function readWrittenList(text) {
+  const rows = text.split('\n').filter((row) => row.trim());
+  const marked = rows.filter((row) => ITEM_MARK.test(row)).length;
+  if (marked * 2 <= rows.length) {
+    return null;
+  }
+  // Write all marks in the way that readList knows. $1 is the part in round brackets.
+  const list = readList(rows.map((row) => row
+    .replace(/^(\s*)[-*+\u2022\u2013](\s+|(?=\p{L}))/u, '$1- ')
+    .replace(/^(\s*)[\u2610\u2b1c\u25ef]\ufe0f?\s*/, '$1[ ] ')
+    .replace(/^(\s*)[\u2611\u2705\u2714]\ufe0f?\s*/, '$1[x] ')).join('\n'));
+  // If a line is too long for an item, nothing gets lost in one piece of text.
+  return list.problem || list.lines.length === 0 ? null : list;
 }
 
 // Google's names for the colors of a note, and the nearest ones here.

@@ -351,6 +351,7 @@ Google gives you a zip file with one small `.json` file for each note. This is t
 1. **`unzip`** finds the `.json` files in the zip file and returns their text.
 2. **`keepNotes`** turns each text into an object with `JSON.parse`, and leaves out what isn't a note from Keep. After that, `note.title` just works. JavaScript needs no struct for it, because JSON is JavaScript's own way to write an object.
 3. **`readKeep`** makes the lists. They have the same `lines` as those from `readList`, so `addImported` can make the items of both.
+4. **`readWrittenList`** decides whether a text note is really a list. It counts the lines that start with a mark, such as a dash or star, and compares that with all lines. The pattern `ITEM_MARK` has a `u` at the end, which allows `\p{L}`: any letter, in any alphabet.
 
 **A zip file is read from its end.** The last record, 22 bytes long, says where the table of contents starts. Each entry in that table says where its file starts and how big it is. In C you would `fseek` to the end, read into a struct, and `fseek` again. `readBytes` is the `fseek` and `fread` here: `file.slice(start, end)` only says which part you mean, and `arrayBuffer()` reads it. So the pictures in the zip file never get into memory. JavaScript has no structs or pointers, so a `DataView` takes the numbers out, with a position in bytes:
 

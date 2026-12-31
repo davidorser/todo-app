@@ -17,6 +17,7 @@ The number in brackets is the git commit where that version ends. The newest ver
 
 - One import from Google Keep can have 25,000 items. It was 1,000, which 1,500 notes would always go over. Every line of a checklist counts as an item. Pasted text and text files can still have 1,000.
 - The lists from one import from Google Keep go together inside a list called **Google Keep**. With hundreds of checklists, your own lists would be hard to find between them. It also means that you can delete the whole import at once. A single list still goes straight into your lists.
+- A text note from Google Keep that is written as a list becomes a list, like a checklist. That is when more than half of its lines start with a dash, star, bullet, checkbox or number. All other text stays in one piece, as the note of one item.
 - A big import is saved more than twice as fast, because the page no longer pauses between requests. In a test, 9,000 items took 7 seconds instead of 19.
 - **Import** reads only the notes from the zip file, and skips over the pictures. Before, it loaded the whole file into memory, which could be too much for a phone.
 
