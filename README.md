@@ -28,6 +28,14 @@ Useful Files:
 | [source/WALKTHROUGH.md](source/WALKTHROUGH.md) | A tour of the code for a C or C++ programmer |
 | [source/INSTALL.md](source/INSTALL.md) | Install it without Docker: download Go, build the app and start it |
 
+## Install with Docker
+
+Docker is the easiest way to run the app on your own Linux server. It builds the app from the source code and starts it again after a crash or a reboot. You need git, Docker and Docker Compose on the server, but not Go.
+
+**[DOCKER.md](DOCKER.md) has every step:** first setup, HTTPS, updates and backups.
+
+To run it without Docker, follow [source/INSTALL.md](source/INSTALL.md) instead.
+
 ## Import Feature
 
 **Import** Supports:
