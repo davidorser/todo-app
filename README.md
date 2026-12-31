@@ -1,18 +1,22 @@
 # To-do app
 
-Small to-do list app. Runs on phones and computers. Features so far:
-* Lists can hold other lists and to-dos, as deep as you like.
-* Each list can keep its checked items, as for packing, or delete them, as for groceries.
-* Any item can have a note, for longer text such as cooking steps, and a due date.
+Small to-do list HTML/JavaScript app. Server in Go runs on Linux/Docker, phones and computers connect with a browser.
+
+Features so far:
+* A list is a ToDo item, lists can hold other lists, as deep as you like.
+* Any list can be shared between users, and everyone who has it can share it further.
 * Lists can have a color and an icon.
+* Lists can have a title, subtitle and long note.
+* Lists can have a due date.
+* Each list can keep its checked items, as for packing, or delete them, as for groceries.
 * Import your lists from Microsoft To Do and Google Keep, or from any text.
-* Any list or item can be shared between users, and everyone who has it can share it further.
-* Changes show up on everyone's screen in less than a second.
-* Every change is recorded, for a history that the page will show in a later version.
+* Changes (check marks) show up on everyone's screen in less than a second.
+* Every change is recorded in a log, future features will allow roll backs.
 
 One Go program serves a javascript web page, handles sign-in and keeps everyone's lists in a SQLite database. Designed to be easily spun up in docker on any Linux box.
 
-| Where | What it is |
+Useful Files:
+| File | Description |
 |---|---|
 | [DOCKER.md](DOCKER.md) | Install and update it with Docker. Start here. |
 | [IMPORT_INSTRUCTIONS.md](IMPORT_INSTRUCTIONS.md) | Bring over lists from Microsoft To Do, Google Keep or a text file |
@@ -24,13 +28,13 @@ One Go program serves a javascript web page, handles sign-in and keeps everyone'
 | [source/WALKTHROUGH.md](source/WALKTHROUGH.md) | A tour of the code for a C or C++ programmer |
 | [source/INSTALL.md](source/INSTALL.md) | Run it without Docker or administrator rights |
 
-## Import a list
+## Import Feature
 
-**Import** makes lists from what you already have in another app:
+**Import** Supports:
 
 * **Microsoft To Do:** choose **Email list** in the menu of a list, copy the text, and paste it.
 * **Google Keep:** choose the zip file that you get from Google Takeout.
-* **Anything else:** paste text, or choose a text file, with one item on each line.
+* **Text Input:** paste text, or choose a text file, with one item on each line.
 
 [IMPORT_INSTRUCTIONS.md](IMPORT_INSTRUCTIONS.md) has the steps, what comes along, and the text format.
 
