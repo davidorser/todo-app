@@ -60,27 +60,4 @@ For other commercial terms, contact me at davidorser [at] gmail [dot] com.
 
 ### Development timeline
 
-The to-do app is a web app for keeping and sharing lists on any phone or computer. One Go program serves the page, handles sign-in and stores everyone's lists in a SQLite database, and the page itself is plain JavaScript with no framework. It runs in Docker on a home server, or from an ordinary Linux account without Docker. The long-run goal is one app for to-dos, notes, recipes, shopping lists and memory aids, built in small steps. This timeline covers the first week, from the first request to version 13.
-
-All dates are in 2026 and all times are Mountain Time. Versions 2 to 13 are listed at the time they were merged into the main code. The [changelog](CHANGELOG.md) has the full details. The last two columns are estimates: David's hours come from message and commit times, and Claude's share is a percentage of one weekly usage allowance.
-
-| Time | Work or feature | David (hours) | Claude (% of week) |
-|---|---|--:|--:|
-| Thu Dec 24, 10:03 AM | Project started | &lt;0.1 | ~0 |
-| Thu Dec 24, 10:06 AM | First working to-do list: plain web files on Apache, with a separate list on each device | 0.1 | 0.2 |
-| Thu Dec 24, 10:57 AM | Rebuilt as one Go program with a SQLite database, sign-in, and the same list on all of a person's devices | 0.9 | 0.9 |
-| Thu Dec 24, 2:11 PM | Docker setup and install guide for the home server | 0.25 | 0.3 |
-| Fri Dec 25, 7:34 AM | **Version 1:** code and guides put on GitHub | 0.6 | 0.3 |
-| Sat Dec 26, 9:00 AM | Live on the internet with HTTPS, through a shared Caddy proxy on the home server | 1.75 | 1.2 |
-| Mon Dec 28, 6:47 AM | **Version 2:** several named lists, each with its own rule for checked items | 1.25 | 0.9 |
-| Mon Dec 28, 6:36 PM | **Version 3:** lists shared between people, found by name or by a unique code | 0.9 | 1.4 |
-| Tue Dec 29, 10:24 PM | **Versions 4 and 5:** a list of lists in place of the buttons at the top, one structure for lists and to-dos, and a record of every change | 1.5 | 2.8 |
-| Tue Dec 29, 11:31 PM | **Version 6:** lists inside lists to any depth, drag to rearrange, and scripts for test copies and updates | 1 | 1.4 |
-| Wed Dec 30, 8:35 AM | **Version 7:** changes show on everyone's screen in under a second (down from every 30 seconds) | 0.5 | 0.9 |
-| Wed Dec 30, 1:53 PM | **Versions 8 and 9:** import from text and Microsoft To Do, and a note on any item | 1.25 | 1.9 |
-| Wed Dec 30, 2:31 PM | **Version 10:** clearer choices for checked items, arrows on the left, and an Add note button | 0.6 | 1.1 |
-| Wed Dec 30, 2:59 PM | **Version 11:** import from Google Keep, with a guide to importing | 0.5 | 1.1 |
-| Wed Dec 30, 3:53 PM | Load test on a cloud machine: about 180 people at once with a 1-second response | 0.1 | 0.4 |
-| Wed Dec 30, 4:10 PM | **Version 12:** colors, icons, subtitles, due dates, sharing at any level, and a question before deleting | 1 | 1.7 |
-| Thu Dec 31, 9:27 AM | **Version 13:** Google Keep imports of up to 25,000 items, a choice of which notes to bring, and a progress bar | 1.25 | 1.1 |
-| | **Total** | **about 13.5 hrs** | **about 0.18 wk** |
+The [development timeline](https://docs.google.com/document/d/1d54iiLT3OPG2zap7Hdg1JkDeCZ_IUwlSI-1IYS3Ilis/edit) lists what was built when, with estimates of the time spent on each step.
