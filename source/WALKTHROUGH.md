@@ -487,7 +487,7 @@ For something small there is also `extra`, a JSON object that the server stores 
 
 ## Try it
 
-You need Linux or a Mac. On Windows, use WSL, because the program relies on two Linux features that Windows lacks. Install [Go](https://go.dev/dl/) 1.27 or newer, open a terminal in this folder, and run:
+You need Linux or a Mac. On Windows, use WSL, because the program relies on two Linux features that Windows lacks. Install [Go](https://go.dev/dl/) 1.27 or newer (step 1 of [INSTALL.md](INSTALL.md) has the commands for Linux), open a terminal in this folder, and run:
 
 ```
 go build -o todo .

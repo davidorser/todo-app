@@ -26,7 +26,7 @@ Useful Files:
 | [compose.yaml](compose.yaml) | How Docker runs it: port, folder and user |
 | [source](source) | The Go and JavaScript code, and the `Dockerfile` that packs it |
 | [source/WALKTHROUGH.md](source/WALKTHROUGH.md) | A tour of the code for a C or C++ programmer |
-| [source/INSTALL.md](source/INSTALL.md) | Run it without Docker or administrator rights |
+| [source/INSTALL.md](source/INSTALL.md) | Install it without Docker: download Go, build the app and start it |
 
 ## Import Feature
 
@@ -40,10 +40,24 @@ Useful Files:
 
 ## Build it
 
-`INSTALL.md` starts from a ready-made program, which isn't in this repository. To make it yourself with Go 1.27 or newer, run this in the `source` folder, then continue from step 2 of that guide:
+With Go 1.27 or newer, run this in the `source` folder. [source/INSTALL.md](source/INSTALL.md) has every step, from downloading Go to signing in.
 
 ```
 CGO_ENABLED=0 go build -o todo .
 ```
 
 People's lists, names, setup codes and passwords stay on your server. `.gitignore` keeps them out of this repository.
+
+## Information
+
+### License
+
+Copyright (C) 2026 David John Orser
+
+This project is licensed under the GNU Affero General Public License, version 3. You may use, change and share it. If you share it, or let other people use a changed version over a network, you have to offer them its source code under the same license. [LICENSE](LICENSE) has the full terms.
+
+For other commercial terms, contact me at davidorser [at] gmail [dot] com.
+
+### Development timeline
+
+The [development timeline](https://docs.google.com/document/d/1d54iiLT3OPG2zap7Hdg1JkDeCZ_IUwlSI-1IYS3Ilis/edit) lists what was built when, with estimates of the time spent on each step.

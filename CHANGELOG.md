@@ -2,11 +2,11 @@
 
 What changed in each version of the to-do app, newest first. Every change to the app adds its own entry here.
 
-The number in brackets is the git commit where that version ends. The newest version has only a link to its pull request, which shows the commit once it is merged. [DOCKER.md](DOCKER.md#update-it) explains how to update, and how to go back to an older version.
+The number in brackets is the git commit where that version ends. The newest version may have only a link to its pull request, which shows the commit once it is merged. [DOCKER.md](DOCKER.md#update-it) explains how to update, and how to go back to an older version.
 
 ## Version 13: big imports, and choosing what to import
 
-31 December 2026 ([PR 15](https://github.com/davidorser/todo-app/pull/15))
+31 December 2026 (`5473945`, [PR 15](https://github.com/davidorser/todo-app/pull/15))
 
 **Added**
 
