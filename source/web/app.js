@@ -1967,7 +1967,8 @@ function importChanged() {
   $('import-text').disabled = isKeep; // a disabled box may stay empty
   $('import-name').disabled = isKeep;
   $('import-lists').hidden = !isKeep;
-  $('save-import').textContent = isKeep && importKeep.lists.length > 1 ? 'Create lists' : 'Create list';
+  $('import-all-row').hidden = !isKeep;
+  $('save-import').textContent = 'Create list';
   if (isKeep) {
     describeKeep();
     return;
@@ -1989,24 +1990,74 @@ function importChanged() {
   $('import-note').textContent = list.problem || (text ? note : '');
 }
 
-// Says what the notes from Google Keep would become, and what is left out.
-function describeKeep() {
-  const { lists, problem, pictures, trashed } = importKeep;
+// Makes a row with a checkbox for each note from Google Keep. Those that can't be
+// imported come first, and the rest is in the order of the alphabet.
+function showKeepNotes() {
+  const { notes } = importKeep;
+  // Number(true) is 1. toSorted leaves `notes` itself in the order that it had.
+  const sorted = notes.toSorted((a, b) =>
+    Number(b.problem !== '') - Number(a.problem !== '') || a.title.localeCompare(b.title));
   $('import-lists').replaceChildren();
-  for (const list of lists) {
+  for (const note of sorted) {
+    const box = document.createElement('input');
+    box.type = 'checkbox';
+    box.checked = note.isChosen;
+    box.disabled = note.problem !== '';
+    box.addEventListener('change', () => {
+      note.isChosen = box.checked;
+      describeKeep();
+    });
+    const small = document.createElement('small');
+    small.textContent = note.problem || (note.isNotes ? 'Note' : countOf(note.lines.length, 'item'));
+    const words = makeSpan('words');
+    words.append(note.title, small);
+    const label = document.createElement('label'); // a click on the words counts too
+    label.className = 'switch';
+    label.append(box, words);
     const row = document.createElement('li');
-    const size = list.lines.length > 0 ? countOf(list.lines.length, 'item') : 'a note';
-    row.textContent = list.title + ' (' + size + ')';
+    row.append(label);
     $('import-lists').append(row);
   }
+}
+
+// Checks or unchecks all notes at once, except those that can't be imported.
+function chooseAllNotes() {
+  for (const note of importKeep.notes) {
+    note.isChosen = $('import-all').checked && !note.problem;
+  }
+  showKeepNotes();
+  describeKeep();
+}
+
+// Says what the checked notes would become, and what is left out.
+function describeKeep() {
+  const { notes, trashed, lostPictures } = importKeep;
+  const chosen = notes.filter((note) => note.isChosen);
+  const possible = notes.filter((note) => !note.problem);
+  const lists = keepLists(chosen);
+  $('import-all').checked = chosen.length > 0 && chosen.length === possible.length;
+  // A checkbox can also show a dash, for "some of them".
+  $('import-all').indeterminate = chosen.length > 0 && chosen.length < possible.length;
+  $('import-all').disabled = possible.length === 0;
+  $('import-all-text').textContent =
+    chosen.length.toLocaleString() + ' of ' + notes.length.toLocaleString() + ' notes checked';
+  $('save-import').textContent = lists.length > 1 ? 'Create lists' : 'Create list';
+
   const left = [];
+  let pictures = lostPictures;
+  for (const note of chosen) {
+    pictures += note.pictures;
+  }
   if (pictures > 0) {
     left.push(countOf(pictures, 'picture'));
   }
   if (trashed > 0) {
     left.push(countOf(trashed, 'note') + ' from the trash');
   }
-  $('import-note').textContent = problem || 'This makes ' + countOf(lists.length, 'list') +
+  if (possible.length < notes.length) {
+    left.push(countOf(notes.length - possible.length, 'note') + ' that can\u2019t be imported, at the top');
+  }
+  $('import-note').textContent = keepProblem(chosen) || 'This makes ' + countOf(lists.length, 'list') +
     (lists.length > 1 ? ', together inside one called Google Keep.' : '.') +
     (left.length > 0 ? ' Left out: ' + left.join(' and ') + '.' : '');
 }
@@ -2043,7 +2094,7 @@ async function readImportFiles() {
     };
     try {
       keep = readKeep(await keepNotes(files, showProgress));
-      problem = keep.lists.length === 0 ? 'no_keep_notes' : '';
+      problem = keep.notes.length === 0 ? 'no_keep_notes' : '';
     } catch {
       problem = 'bad_zip';
     }
@@ -2051,7 +2102,10 @@ async function readImportFiles() {
       return;
     }
     $('import-progress').hidden = true;
-    importKeep = problem ? null : keep;
+    if (!problem) {
+      importKeep = keep;
+      showKeepNotes();
+    }
   }
   if (problem) {
     $('import-file').value = '';
@@ -2242,50 +2296,78 @@ function checklistLines(note) {
     .filter((line) => line.title);
 }
 
-// Turns the notes into lists: one for each checklist, one for each text that is written
-// as a list, and one with all other notes. If there is only one other note, it needs no
-// list around it. This changes nothing yet. Each list has the same `lines` as in readList.
-function readKeep(notes) {
-  const lists = [];
-  const others = [];
-  let pictures = 0;
+// Finds out what each note can become. This changes nothing yet. It returns an object
+// with `trashed`, which counts the notes in the trash, `lostPictures`, which counts the
+// pictures of notes with nothing else in them, and `notes`, with for each other note:
+//   title     its title, or something to take its place
+//   isNotes   true if it stays one piece of text, false if it becomes a list
+//   lines     the items of that list, the same as in readList
+//   more      other fields, see addImported. The text of a note is in more.note
+//   pictures  how many it has
+//   problem   why it can't be imported, or ''
+//   isChosen  whether its checkbox is on
+function readKeep(files) {
+  const notes = [];
   let trashed = 0;
-  for (const note of notes) {
-    if (note.isTrashed) {
+  let lostPictures = 0;
+  for (const file of files) {
+    if (file.isTrashed) {
       trashed++;
       continue;
     }
-    pictures += (note.attachments || []).length;
-    const list = note.listContent
-      ? { title: '', lines: checklistLines(note) }
-      : readWrittenList(note.textContent || '');
+    const list = file.listContent
+      ? { title: '', lines: checklistLines(file) }
+      : readWrittenList(file.textContent || '');
+    const note = { title: '', isNotes: !list, lines: [], more: keepFields(file) };
     if (list) {
-      const ownTitle = keepLine(note.title, false).title;
-      const more = keepFields(note);
+      const ownTitle = keepLine(file.title, false).title;
+      note.lines = list.lines;
+      note.title = list.lines.length > 0 ? ownTitle || list.title || keepDate(file) : '';
       // If the note has a title and its text starts with a heading, keep both.
-      more.note = [ownTitle ? list.title : '', ...missingLinks(note)].join('\n').trim();
-      if (list.lines.length > 0) {
-        const title = ownTitle || list.title || keepDate(note);
-        lists.push({ title, lines: list.lines, more, isNotes: false });
-      }
+      note.more.note = [ownTitle ? list.title : '', ...missingLinks(file)].join('\n').trim();
     } else {
       // Without a title, the first line of the text takes its place.
-      const text = [note.title || '', note.textContent || '', ...missingLinks(note)].join('\n');
+      const text = [file.title || '', file.textContent || '', ...missingLinks(file)].join('\n');
       const line = keepLine(text, false);
-      line.more = keepFields(note);
-      line.dot = true;
-      if (line.title) {
-        others.push(line);
-      }
+      note.title = line.title;
+      note.more.note = line.note;
+    }
+    const pictures = (file.attachments || []).length;
+    if (!note.title) {
+      lostPictures += pictures; // it has no text at all
+    } else {
+      note.pictures = pictures;
+      note.problem = noteProblem(note);
+      note.isChosen = !note.problem;
+      notes.push(note);
     }
   }
+  return { notes, trashed, lostPictures };
+}
+
+// Why this note can't be imported, or ''.
+function noteProblem(note) {
+  const texts = [note.more.note, ...note.lines.map((line) => line.note)];
+  const longest = Math.max(...texts.map((text) => text.length));
+  return longest > MAX_NOTE
+    ? 'Too long: ' + longest.toLocaleString() + ' characters. The most is ' + MAX_NOTE.toLocaleString() + '.'
+    : '';
+}
+
+// Turns the chosen notes into the lists to make: one for each checklist or text that is
+// written as a list, and one with all others. If there is only one other note, it needs
+// no list around it.
+function keepLists(chosen) {
+  const lists = chosen.filter((note) => !note.isNotes);
+  const others = chosen.filter((note) => note.isNotes);
   if (others.length === 1) {
-    const { title, note, more } = others[0];
-    lists.push({ title, lines: [], more: { ...more, note }, isNotes: true });
+    lists.push(others[0]);
   } else if (others.length > 1) {
-    lists.push({ title: 'Google Keep notes', lines: others, more: {}, isNotes: true });
+    const lines = others.map((note) =>
+      ({ title: note.title, note: note.more.note, parent: -1, dot: true, box: '', more: note.more }));
+    lists.push({ title: 'Google Keep notes', isNotes: true, lines: lines, more: {} });
   }
-  return { lists, pictures, trashed, problem: keepProblem(lists) };
+  return lists;
 }
 
 // What an item in a list that someone typed starts with: a dash, star, plus or bullet, a
@@ -2350,19 +2432,18 @@ function missingLinks(note) {
     .filter((url) => /^https?:/.test(url) && !(note.textContent || '').includes(url));
 }
 
-function keepProblem(lists) {
+// Why the checked notes can't be imported together, or ''.
+function keepProblem(chosen) {
+  if (chosen.length === 0) {
+    return 'Check at least one note to import.';
+  }
   let count = 0;
-  for (const list of lists) {
-    count += list.lines.length;
-    // The list can have a note of its own, which is in `more`.
-    const all = [{ title: list.title, note: list.more.note || '' }, ...list.lines];
-    const long = all.find((line) => line.note.length > MAX_NOTE);
-    if (long) {
-      return '\u201c' + long.title + '\u201d is too long. A note can have ' + MAX_NOTE + ' characters.';
-    }
+  for (const note of chosen) {
+    count += note.lines.length + 1; // the list or note is an item too
   }
   return count > MAX_KEEP
-    ? 'That is ' + count + ' items, and one import can take ' + MAX_KEEP + '. Unpack the zip file, and choose some of the .json files at a time.'
+    ? 'That is ' + count.toLocaleString() + ' items, and one import can take ' + MAX_KEEP.toLocaleString() +
+      '. Uncheck some notes, and import those afterwards.'
     : '';
 }
 
@@ -2387,11 +2468,12 @@ function keepDate(note) {
 }
 
 function saveKeep() {
-  const { lists, problem } = importKeep;
-  if (problem) {
-    $('import-file').focus(); // the note below it says what is wrong
+  const chosen = importKeep.notes.filter((note) => note.isChosen);
+  if (keepProblem(chosen)) {
+    $('import-all').focus(); // the text above it says what is wrong
     return;
   }
+  const lists = keepLists(chosen);
   // Several lists go inside one, so that hundreds of them don't bury the others, and
   // all of them can be deleted at once.
   let parent = state.home;
@@ -2997,6 +3079,7 @@ $('import-list').addEventListener('click', openImportForm);
 $('cancel-import').addEventListener('click', closePanel);
 $('import-text').addEventListener('input', importChanged);
 $('import-file').addEventListener('change', readImportFiles);
+$('import-all').addEventListener('change', chooseAllNotes);
 $('import-form').addEventListener('submit', (event) => {
   event.preventDefault();
   saveImport();

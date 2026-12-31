@@ -4,12 +4,13 @@ What changed in each version of the to-do app, newest first. Every change to the
 
 The number in brackets is the git commit where that version ends. The newest version has only a link to its pull request, which shows the commit once it is merged. [DOCKER.md](DOCKER.md#update-it) explains how to update, and how to go back to an older version.
 
-## Version 13: big imports, with a progress bar
+## Version 13: big imports, and choosing what to import
 
 31 December 2026 ([PR 15](https://github.com/davidorser/todo-app/pull/15))
 
 **Added**
 
+- **Import** shows a checkbox for each note from Google Keep, so you can leave some out. One more checkbox at the top is for all of them. A note that is too long can't be checked and is shown first. Before, one such note stopped the whole import.
 - A progress bar while **Import** reads files from Google Keep, and another at the top of the page while a big import is saved on the server. The second one shows for anything over 200 items.
 - If your lists are too big for this browser to keep an offline copy, the line at the bottom of the page says so. The browser then also asks before you close the page while something still has to be saved. Safari on a phone never asks.
 

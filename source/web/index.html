@@ -144,7 +144,11 @@
         <input id="import-file" type="file" multiple accept=".txt,.md,.zip,.json,text/plain,text/markdown,application/zip,application/json">
         <progress id="import-progress" aria-label="Reading the files" hidden></progress>
         <p id="import-note" class="note" role="status"></p>
-        <ul id="import-lists" aria-label="Lists that this makes" hidden></ul>
+        <label id="import-all-row" class="switch" hidden>
+          <input id="import-all" type="checkbox">
+          <span id="import-all-text"></span>
+        </label>
+        <ul id="import-lists" aria-label="Notes to import" hidden></ul>
         <details class="typed">
           <summary>From Microsoft To Do</summary>
           <ol>
@@ -160,6 +164,7 @@
             <li>Go to <a href="https://takeout.google.com" target="_blank" rel="noopener">takeout.google.com</a> and press “Deselect all”. Then check only “Keep”.</li>
             <li>Press “Next step”, then “Create export”. Google sends you an email when the zip file is ready.</li>
             <li>Download the zip file, and choose it above. You don't have to unpack it.</li>
+            <li>Uncheck the notes that you don't want, and create the lists.</li>
           </ol>
           <p class="note">Each checklist becomes a list and keeps its color. So does a text note if most of its lines start with a dash, star, checkbox or number. All other notes go together in one list. If that makes several lists, they all go inside one called Google Keep. Pictures and labels aren't shown yet, so keep the zip file for a later version.</p>
         </details>
